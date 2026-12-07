@@ -1,0 +1,15 @@
+name: redline_getx
+description: GetX scenario injector for redline.
+version: 0.0.1
+publish_to: none
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  get: ^4.7.3
+  redline:
+    path: ../redline
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
