@@ -1,0 +1,60 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:redline_cli/redline_cli.dart';
+import 'package:test/test.dart';
+
+void main() {
+  late Directory root;
+  setUp(() => root = Directory.systemTemp.createTempSync('redline_reload_'));
+  tearDown(() => root.deleteSync(recursive: true));
+
+  test('init preserves ignore contents and an existing companion stamp', () {
+    File('${root.path}/pubspec.yaml').writeAsStringSync('name: sample\n');
+    final ignore = File('${root.path}/.gitignore')..writeAsStringSync('build/');
+    initPackage(root.path, companion: true);
+    final stamp = File('${root.path}/lib/redline_reload.g.dart');
+    expect(stamp.existsSync(), isTrue);
+    stamp.writeAsStringSync('const redlineReloadStamp = "keep";\n');
+    initPackage(root.path, companion: true);
+    expect(ignore.readAsStringSync(), 'build/\n.redline/\n');
+    expect(stamp.readAsStringSync(), contains('keep'));
+  });
+
+  test('watch debounces Dart edits and ignores other files and nudge', () async {
+    final source = Directory('${root.path}/app/lib/nested')..createSync(recursive: true);
+    final nudge = File('${root.path}/app/lib/redline_reload.g.dart');
+    final events = StreamController<String>();
+    final watcher = ReloadWatcher.fromChanges(events.stream, nudge);
+    events.add('${source.path}/screen.dart');
+    events.add('${source.path}/fake.dart');
+    events.add('${source.path}/notes.txt');
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    final first = nudge.readAsStringSync();
+    expect(first, contains('const redlineReloadStamp'));
+    events.add(nudge.path);
+    events.add('${source.path}/notes.txt');
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    expect(nudge.readAsStringSync(), first);
+    events.add('${source.path}/screen.dart');
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    expect(nudge.readAsStringSync(), isNot(first));
+    await watcher.close();
+    await events.close();
+  });
+
+  test('watch recursively observes real file changes', () async {
+    final source = Directory('${root.path}/lib/nested')..createSync(recursive: true);
+    final nudge = File('${root.path}/reload.dart');
+    final watcher = ReloadWatcher.watch([Directory('${root.path}/lib')], nudge);
+    try {
+      File('${source.path}/screen.dart').writeAsStringSync('const a = 1;');
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (!nudge.existsSync() && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(nudge.existsSync(), isTrue);
+    } finally {
+      await watcher.close();
+    }
+  });
+}
