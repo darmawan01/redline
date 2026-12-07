@@ -8,10 +8,12 @@ import 'package:http/http.dart' as http;
 import 'creation_inspector.dart';
 
 class RedlineOverlay extends StatefulWidget {
-  const RedlineOverlay({super.key, required this.previewId, required this.scenario, required this.child});
+  const RedlineOverlay({super.key, required this.previewId, required this.scenario, required this.child, this.client});
   final String previewId;
   final String scenario;
   final Widget child;
+  /// Optional sidecar transport. Owned and closed by this overlay.
+  final http.Client? client;
 
   @override
   State<RedlineOverlay> createState() => _RedlineOverlayState();
@@ -20,7 +22,7 @@ class RedlineOverlay extends StatefulWidget {
 class _RedlineOverlayState extends State<RedlineOverlay> {
   final _boundary = GlobalKey();
   final _text = TextEditingController();
-  final _client = http.Client();
+  late final _client = widget.client ?? http.Client();
   final _inspector = CreationInspector();
   static final _endpoint = Uri.parse('http://127.0.0.1:7878/comments');
   late final Timer _timer;
@@ -32,6 +34,16 @@ class _RedlineOverlayState extends State<RedlineOverlay> {
   Offset? _anchor;
   Map<String, dynamic>? _selection;
   List<Map<String, dynamic>> _comments = [];
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    _selection = null;
+    _outline = null;
+    _anchor = null;
+    _text.clear();
+    _error = null;
+  }
 
   @override
   void initState() {
@@ -105,6 +117,12 @@ class _RedlineOverlayState extends State<RedlineOverlay> {
       _outline = rect;
       _anchor = Offset(point.dx / boundary.size.width, point.dy / boundary.size.height);
       _selection = {
+        'box': {
+          'left': (rect.left / boundary.size.width).clamp(0.0, 1.0),
+          'top': (rect.top / boundary.size.height).clamp(0.0, 1.0),
+          'right': (rect.right / boundary.size.width).clamp(0.0, 1.0),
+          'bottom': (rect.bottom / boundary.size.height).clamp(0.0, 1.0),
+        },
         'widget': selected.widget.runtimeType.toString(),
         'ancestors': ancestors,
         'source': source ?? rawSource,
@@ -175,14 +193,19 @@ class _RedlineOverlayState extends State<RedlineOverlay> {
       )),
       ..._comments.indexed.map((entry) {
         final record = entry.$2;
-        final anchor = record['anchor'] as Map;
+        final box = record['box'] as Map?;
+        final anchor = record['anchor'] as Map? ?? const {'x': 0, 'y': 0};
+        final x = (box?['right'] ?? anchor['x']) as num;
+        final y = (box?['top'] ?? anchor['y']) as num;
+        final replies = record['replies'] as List? ?? const [];
+        final note = record['latestNote'] ?? (replies.isNotEmpty ? replies.last : record['note']) ?? '';
         return Positioned.fill(child: LayoutBuilder(builder: (context, constraints) => Stack(children: [
           Positioned(
-            left: ((anchor['x'] as num).toDouble() * constraints.maxWidth).clamp(0, math.max(0, constraints.maxWidth - 28)),
-            top: ((anchor['y'] as num).toDouble() * constraints.maxHeight).clamp(0, math.max(0, constraints.maxHeight - 28)),
+            left: (x.toDouble() * constraints.maxWidth).clamp(0, math.max(0, constraints.maxWidth - 28)),
+            top: (y.toDouble() * constraints.maxHeight).clamp(0, math.max(0, constraints.maxHeight - 28)),
             child: Tooltip(
               triggerMode: TooltipTriggerMode.tap,
-              message: '${record['status']}: ${record['comment']}\n${record['note'] ?? ''}\n${(record['replies'] as List? ?? []).join('\n')}',
+              message: '${record['status']}: ${record['comment']}\n$note',
               child: CircleAvatar(radius: 14, backgroundColor: record['status'] == 'open' ? Colors.red : Colors.green,
                 child: Text('${entry.$1 + 1}', style: const TextStyle(color: Colors.white, fontSize: 12))),
             ),
