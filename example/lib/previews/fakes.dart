@@ -1,5 +1,4 @@
 import 'package:flutter/widgets.dart';
-import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import 'package:redline/redline.dart';
 import 'package:redline_getx/redline_getx.dart';
@@ -29,13 +28,13 @@ class CatalogInjector extends Injector {
 }
 
 Scenario profileLoading() => Scenario(name: 'profileLoading', injectors: [
-  GetxInjector(() => Get.put<ProfileController>(FakeProfileController.loading())),
+  GetxInjector<ProfileController>(FakeProfileController.loading),
 ]);
 Scenario profileData() => Scenario(name: 'profileData', injectors: [
-  GetxInjector(() => Get.put<ProfileController>(FakeProfileController.data())),
+  GetxInjector<ProfileController>(FakeProfileController.data),
 ]);
 Scenario profileError() => Scenario(name: 'profileError', injectors: [
-  GetxInjector(() => Get.put<ProfileController>(FakeProfileController.error())),
+  GetxInjector<ProfileController>(FakeProfileController.error),
 ]);
 Scenario catalogData() => Scenario(name: 'catalogData', injectors: [CatalogInjector(FakeCatalogModel.data)]);
 Scenario catalogError() => Scenario(name: 'catalogError', injectors: [CatalogInjector(FakeCatalogModel.error)]);

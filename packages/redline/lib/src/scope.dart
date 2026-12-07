@@ -59,6 +59,9 @@ class _RedlineScopeState extends State<RedlineScope> {
     builder: (context, snapshot) {
       if (snapshot.hasError) return Text('Scenario setup failed: ${snapshot.error}');
       if (snapshot.connectionState != ConnectionState.done) return const SizedBox.shrink();
+      for (final injector in _scenario.injectors) {
+        injector.beforeBuild();
+      }
       Widget child = widget.child;
       for (final injector in _scenario.injectors.reversed) {
         child = injector.wrap(child);

@@ -6,6 +6,8 @@ typedef ScenarioFactory = Scenario Function();
 abstract class Injector {
   FutureOr<void> setUp();
   FutureOr<void> tearDown();
+  /// Reassert global registrations immediately before this scope builds.
+  void beforeBuild() {}
   Widget wrap(Widget child) => child;
 }
 
