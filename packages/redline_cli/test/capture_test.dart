@@ -107,6 +107,21 @@ void main() {
     expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
   });
 
+  test('HTTP deadline crossing during final validation returns conflict', () async {
+    var calls = 0;
+    final captures = CaptureStore(root.path, clock: () {
+      calls++;
+      return DateTime.utc(2026).add(Duration(seconds: calls >= 5 ? 16 : 0));
+    });
+    final server = await serve(CommentStore(root.path), port: 0, captures: captures);
+    addTearDown(() => server.close(force: true));
+    final base = Uri.parse('http://127.0.0.1:${server.port}');
+    final queued = await http.post(base.resolve('/captures'), body: '{"previewId":"one"}');
+    final id = jsonDecode(queued.body)['id'];
+    final response = await http.post(base.resolve('/captures/$id'), body: jsonEncode({'screenshot': png}));
+    expect(response.statusCode, 409);
+  });
+
   test('MCP expired capture gives actionable browser guidance', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));

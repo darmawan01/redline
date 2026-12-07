@@ -124,8 +124,9 @@ Scenario profileEmpty() => Scenario(
   take the same blocking file lock (`store.lock`) while reading or appending complete event lines. This protects
   cooperating processes. A crash between PNG creation and append can leave an orphan image; corrupt JSONL still
   requires repair.
-- `redline init [--companion] [--root .]` idempotently adds `.redline/` to the owning package's `.gitignore`.
-  With `--companion` it also creates `lib/redline_reload.g.dart` containing a const stamp and prints the import.
+- `redline init [--companion] [--app <dir>] [--root .]` idempotently adds `.redline/` to the owning package's `.gitignore`.
+  With `--companion` it also ignores generated overrides, `.dart_tool/` and `build/`, creates
+  `lib/redline_reload.g.dart` containing a const stamp, and prints the import plus an app asset/font scenario.
 - Repeatable `--watch` directories are watched recursively. Dart file events are debounced by 150ms and rewrite
   `--nudge` with a new stamp. The nudge itself and non-Dart paths are ignored. Watch and nudge are required together;
   paths are relative to the process working directory, independently of the store root.

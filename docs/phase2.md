@@ -25,7 +25,7 @@ Check deadlines, unknown capture IDs, late uploads, unavailable sidecars, prefix
 | packages/redline_getx | 7 |
 | example | 3 |
 | previews_companion | 2 |
-| packages/redline_cli | 45 |
+| packages/redline_cli | 46 |
 
 The CLI tests ran through `flutter test` in this sandbox. The orchestrator still runs `dart test` and live
 browser checks. No new live-browser or reload timing claim is made for this release. Tests cover queue expiry,
@@ -36,5 +36,5 @@ reload capture, asset manifest variants, Image.asset rendering, font registratio
 `claude plugin validate .` passed for the local marketplace. The separate Python skill validator could not run
 because PyYAML is absent; the Claude plugin validator discovered the skill and MCP server successfully.
 
-Three helpers prepared the capture overlay and asset injector changes; their shell calls were blocked by the
-environment hook. All executable verification above ran in the main session. The CLI helper made no changes.
+The branch diff review caught an expiry crossing between upload validation checks; the HTTP handler now
+returns 409 consistently. A deterministic clock test reproduced the previous 500 and verifies the fix.

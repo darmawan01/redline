@@ -9,11 +9,11 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: RedlineScope(
       previewId: 'assets-test', scenario: companionAssets(), child: const AssetScreen(),
     )));
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
-    await tester.pump();
-    await tester.pump();
+    for (var attempt = 0; attempt < 100 && find.byType(AssetScreen).evaluate().isEmpty; attempt++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(find.byType(AssetScreen), findsOneWidget);
     final context = tester.element(find.byType(AssetScreen));
     final bundle = DefaultAssetBundle.of(context);
     await tester.runAsync(() async {

@@ -60,8 +60,12 @@ Future<HttpServer> serve(CommentStore store, {int port = 7878, CaptureStore? cap
           if (captureStore.get(id)!['status'] != 'pending') {
             json({'error': 'Capture is no longer pending'}, HttpStatus.conflict);
           } else {
-            captureStore.complete(id, input['screenshot'] as String);
-            json(captureStore.get(id)!);
+            try {
+              captureStore.complete(id, input['screenshot'] as String);
+              json(captureStore.get(id)!);
+            } on StateError {
+              json({'error': 'Capture is no longer pending'}, HttpStatus.conflict);
+            }
           }
         }
       } else if (path == '/comments' && request.method == 'GET') {

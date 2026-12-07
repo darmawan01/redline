@@ -114,6 +114,7 @@ redline preview --web-server --flutter /path/to/flutter/bin/flutter
 
 Extra previewer arguments go after `--`, for example `redline preview -- --verbose`.
 The sidecar defaults to port 7878 (`--port` changes it); `--no-sidecar` skips it when one is already running.
+The bundled browser overlay connects to `127.0.0.1:7878`; keep that port for the standard preview workflow.
 Ctrl-C stops the previewer, reload watcher and sidecar. The private `.dart_tool/redline/tmp` folder is emptied
 at startup and polled for new scaffolds throughout the session.
 
