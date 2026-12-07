@@ -111,6 +111,26 @@ Comment record:
 | `resolve(id, note, status=fixed\|wontfix)` | closes it with a note |
 | `capture(previewId)` *(Phase 2)* | asks the open preview for a fresh screenshot so the agent can check its fix |
 
+## Keeping the app clean
+
+Previews, fakes and the redline dependency do not go in the app. They go in a companion package next to it:
+
+```
+my_app/
+  lib/                 the app, unchanged
+  pubspec.yaml         no redline dependency
+  previews/            its own Flutter package
+    pubspec.yaml       depends on my_app (path: ..), redline, redline_getx
+    lib/
+      profile/
+        fakes.dart
+        profile_previews.dart
+```
+
+`flutter widget-preview start` runs inside `previews/`. The app's `lib/` and `pubspec.yaml` get no annotations, no
+fakes and no new dependency. Release builds are not affected at all. The only changes an app ever takes are the
+injection refactors listed below, and those are the same changes that make a widget testable.
+
 ## What an app needs to fit
 
 1. Screens and components get their controller or state through injection (`Get.find`, `Provider.of`, `ref.watch`,
@@ -135,6 +155,8 @@ Done in `example/` on Flutter 3.38.7. Each answer goes in `docs/spike.md` with t
 5. A preview can `POST` to `http://127.0.0.1:7878` (CORS, mixed origin).
 6. Edit a widget file → how long until the preview shows the change? Same for editing a scenario or fake.
 7. Does `Get.reset()` + `Get.put` in the wrapper keep previews apart when several are on screen at once?
+8. Run from a companion `previews/` package that depends on the app by path: does an edit in the app's `lib/` still
+   hot reload the preview, and does tap-to-source still point at the app's file?
 
 If 3 fails, comments carry widget type plus ancestors, and the agent finds the file itself. If 5 fails, the overlay
 falls back to downloading a `.redline.json` the user drops in. That is worse, but it still works.
