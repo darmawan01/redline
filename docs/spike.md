@@ -1,5 +1,32 @@
 # Phase 0 spike
 
+## Live results (2026-12-07, Flutter 3.38.7, `flutter widget-preview start --web-server`, headless Chrome)
+
+Verdict: **go**, with two items for Phase 1.
+
+| # | Question | Result |
+|---|---|---|
+| 1 | Custom `Preview` subclass with `wrapper:` shows up | Yes. `RedlinePreview` cards render with the comment toggle. |
+| 2 | `MultiPreview` available | Yes (SDK source, see below). |
+| 3 | Tap resolves to creation `file:line` in the web build | Yes. Tapping `Tap count` gave `file:///.../example/lib/screens.dart:29:69`, the exact `Text(` call. |
+| 4 | PNG capture | Yes. Stored shot is the preview content only, 390x500, no overlay. |
+| 5 | Cross-origin POST/GET to `127.0.0.1:7878` | Yes. POST 201, GET 200 every 2s, pin appears. |
+| 6 | Edit to paint | Hot reload fires on save by itself: 586ms. Comment mode and pins survive the reload. |
+| 7 | GetX isolation across cards | **No.** All previews share one app and one GetX registry: A, B and C all showed `FAKE C error`. |
+| 8 | Companion package | Tap-to-source points into the app's file (`example/lib/screens.dart:55:35`). **But the previewer only watches its own package**: an edit in the app did not reload. The next edit inside the companion reloaded in 474ms and picked up the app change too. |
+
+Phase 1 follow-ups from this:
+
+- **GetX (7):** the injector has to re-assert its scope's registrations right before its subtree builds, so
+  `Get.find` in `build`/`initState` gets this scope's fake, and controllers already held by `GetBuilder`/`Obx` keep
+  their own instance. If that is not enough, the fallback is one GetX preview mounted at a time (focus mode).
+- **Companion reload (8):** `redline serve --watch <app>/lib` rewrites a tiny generated file in the companion
+  (`lib/src/redline_reload.g.dart`, imported by the previews) whenever an app file changes. That edit is what the
+  previewer's watcher sees, and the reload then includes the app change.
+- The selection outline is drawn at selection time and goes stale after a reload. Clear it on reload.
+- Pins sit at the normalised tap point and land a little off the widget. Anchor them to the widget's box instead.
+- `--web-server` only starts the debug service once a browser connects. A watcher that waits for it will hang.
+
 This is a prototype for Flutter 3.38.7 / Dart 3.10.7. The implementation is in place; the live preview questions
 remain for the orchestrator. No preview server or browser was started during implementation. MCP is omitted.
 
