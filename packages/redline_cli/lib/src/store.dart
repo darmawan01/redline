@@ -3,6 +3,22 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+/// Finds the comment store for an agent started in [root]: [root] itself when it
+/// has a `.redline/` folder, otherwise a direct child that does (the usual
+/// `previews/` companion next to the app). Falls back to [root].
+String resolveStoreRoot(String root) {
+  if (Directory('$root/.redline').existsSync()) return root;
+  final dir = Directory(root);
+  if (!dir.existsSync()) return root;
+  final children = dir
+      .listSync(followLinks: false)
+      .whereType<Directory>()
+      .where((child) => Directory('${child.path}/.redline').existsSync())
+      .toList()
+    ..sort((a, b) => a.path.compareTo(b.path));
+  return children.isEmpty ? root : children.first.path;
+}
+
 /// Append-only events protected by a shared cross-process lock file.
 class CommentStore {
   CommentStore(String root) : directory = Directory('$root/.redline');

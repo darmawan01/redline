@@ -45,7 +45,7 @@ Future<void> main(List<String> args) async {
       return;
     }
     if (command == 'mcp') {
-      await serveMcp(CommentStore(root), stdin, stdout, sidecar: sidecar);
+      await serveMcp(CommentStore(resolveStoreRoot(root)), stdin, stdout, sidecar: sidecar);
       await stdout.flush();
       return;
     }
