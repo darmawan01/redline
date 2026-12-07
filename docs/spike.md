@@ -42,6 +42,14 @@ Phase 1 follow-ups from this:
   on split screen and tablets anyway. Add it to "what an app needs to fit".
 - A companion package must also seed its `pubspec.lock` from the app's lock, or pub picks newer versions than the
   app was built with.
+- **End to end on the real app worked** with `redline preview`: one command wrote the scaffold overrides, started
+  the sidecar and the app watch. A comment on a button went through MCP (`list_comments` → edit → `resolve`), the
+  previewer hot reloaded the fix and the pin turned green with the agent's note.
+- Next fixes seen there: in a short preview (110px tall) the comment editor covers the widget and clips the source
+  label, so it should float outside the preview or shrink. The `ancestors` list is mostly framework widgets, so keep
+  only widgets created in the user's packages. Many real GetX widgets read `Get.theme` / `Get.textTheme` (through
+  text-style extensions), which needs `Get.context` and fails in a preview. A redline_getx helper that provides
+  a theme context is worth a look before telling apps to refactor.
 - After those three, a real widget that imports the whole app graph (database, BLE, VoIP, background service
   packages) compiled for web and rendered. Native plugins are fine at compile time; they only fail if called.
 
