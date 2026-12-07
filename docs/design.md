@@ -34,7 +34,7 @@ redline/
   packages/
     redline/          Flutter package: preview annotation, RedlineScope, overlay, scenario helpers
     redline_getx/     Scope-owned GetX fakes, with factory registrations reasserted before builds
-    redline_cli/      Dart CLI: `redline serve` (HTTP sidecar) and `redline mcp` (MCP stdio server)
+    redline_cli/      Dart CLI: `redline preview`, `serve` (HTTP sidecar) and `mcp` (MCP stdio server)
   example/            Small example app with GetX + Provider screens, fakes and previews
   previews_companion/ Companion preview package and imported reload stamp
   docs/
@@ -180,8 +180,11 @@ my_app/
       redline_reload.g.dart  # imported and referenced by a preview
 ```
 
-`redline init --companion`, `redline serve --root . --watch ../lib --nudge lib/redline_reload.g.dart` and
-`flutter widget-preview start` run inside `previews/` (serve and previewer in separate terminals).
+`redline init --companion` and `redline preview` run inside `previews/`. The latter merges app and companion
+dependency overrides (companion wins), writes `pubspec_overrides.yaml`, seeds a missing companion lock from the app,
+and runs `flutter pub get`. It launches the previewer with a private TMPDIR, polling every 50ms to write overrides
+into each generated scaffold before pub runs, including recreated scaffolds. It fails after 120s if none appears.
+It also starts the sidecar and reload watcher in the same process; Ctrl-C stops all three.
 The previewer only watches its own package; the generated file bridges app dependency edits into that watcher.
 The app's `lib/` and `pubspec.yaml` get no annotations, no
 fakes and no new dependency. Release builds are not affected at all. The only changes an app ever takes are the
@@ -197,6 +200,8 @@ injection refactors listed below, and those are the same changes that make a wid
    scenarios.
 4. Platform side effects (sound, vibration, platform channels, storage) sit behind an injectable interface.
 5. Fakes and previews live in the companion package, organized by feature.
+6. Read viewport size through `MediaQuery.sizeOf(context)` instead of `Get.size`, `Get.width` or `Get.height`.
+   GetX reads the implicit view, which throws in the previewer's multiple views.
 
 ## Phases
 

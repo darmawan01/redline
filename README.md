@@ -89,23 +89,37 @@ Widget hello() {
 }
 ```
 
-Start the sidecar in one terminal, still inside the companion:
+Start the previewer and sidecar together, still inside the companion:
 
 ```sh
-redline serve --root . --watch ../lib --nudge lib/redline_reload.g.dart
+redline preview
 ```
 
-In another terminal, in the same directory:
+`preview` reads the app at `..` (set `--app <dir>` for another layout), merges its dependency overrides with the
+companion's overrides, and writes `pubspec_overrides.yaml` in the companion and Flutter's generated scaffold.
+The companion's overrides win. Relative path overrides are resolved from the package that declared them.
+It copies the app's `pubspec.lock` if the companion has none, then runs `flutter pub get`. Use `--seed-lock` to
+copy the app lock again. Keep the app lockfile up to date before starting.
+
+For a headless server or a specific Flutter SDK:
 
 ```sh
-flutter widget-preview start
+redline preview --web-server --flutter /path/to/flutter/bin/flutter
 ```
 
-Open the URL it prints. Toggle comment mode, tap the text, write a note and save. A numbered pin appears.
+Extra previewer arguments go after `--`, for example `redline preview -- --verbose`.
+The sidecar defaults to port 7878 (`--port` changes it); `--no-sidecar` skips it when one is already running.
+Ctrl-C stops the previewer, reload watcher and sidecar. The private `.dart_tool/redline/tmp` folder is emptied
+at startup and polled for new scaffolds throughout the session.
+
+Open the **Preview URL** it prints. Toggle comment mode, tap the text, write a note and save. A numbered pin appears.
 The sidecar stores records and PNGs in `previews/.redline/` and the overlay polls for replies every two seconds.
 Saving an app Dart file now updates the generated companion stamp after about 150ms; that edit triggers the
-previewer's own watcher. Repeat `--watch <dir>` for additional path dependencies. Paths are relative to the shell's
-working directory; `--root` chooses the comment store only. `--watch` requires `--nudge`, and vice versa.
+previewer's own watcher. If the stamp is missing, `preview` warns and skips the reload watch; run
+`redline init --companion` and import the stamp as shown above. For additional path dependencies, the lower-level
+`redline serve --root . --watch ../lib --watch <dir> --nudge lib/redline_reload.g.dart` remains available.
+Use it with `redline preview --no-sidecar`. Paths for `serve` are relative to the shell's working directory;
+`--root` chooses the comment store only. `--watch` requires `--nudge`, and vice versa.
 
 Connect a coding agent to the **same absolute store root**. For Claude Code:
 
@@ -212,6 +226,8 @@ Provider and Riverpod widget scopes keep siblings separate without a global-regi
   injectable interfaces and supply web-safe fakes. A native import that cannot compile for web also needs separation.
 - Use finite preview dimensions. Debug creation tracking supplies source locations; without it comments retain
   widget type and ancestors. PNGs capture preview content, excluding the overlay.
+- Use `MediaQuery.sizeOf(context)` instead of `Get.size`, `Get.width` or `Get.height`. GetX reads the implicit view,
+  which throws in the previewer because it renders multiple views.
 
 Hot reload clears the selection outline and editor. Saved pins retain normalized widget boxes from comment time,
 so they can drift after layout changes; they do not track widget identity. Older tap-anchor records still render.
