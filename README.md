@@ -21,6 +21,10 @@ dart pub global activate --source path /path/to/redline/packages/redline_cli
 Add `redline` to the Flutter package that owns your previews. Add `redline_getx` only if you use GetX:
 
 ```yaml
+name: my_app_previews
+publish_to: none
+environment:
+  sdk: '>=3.10.0 <4.0.0'
 dependencies:
   flutter:
     sdk: flutter
@@ -30,6 +34,8 @@ dependencies:
     path: /path/to/redline/packages/redline
   redline_getx:
     path: /path/to/redline/packages/redline_getx
+flutter:
+  uses-material-design: true
 ```
 
 ## Companion layout
@@ -150,7 +156,8 @@ replace a registered value. Do not register additional app bindings for the same
 **Limit:** GetX still has one global registry. Code that calls `Get.find` later from a timer, callback, or a
 descendant rebuild that does not rebuild its `RedlineScope` can see another preview's instance. Hold the injected
 controller in the widget, as `GetBuilder`/`Obx` consumers normally do. If the screen needs repeated global lookups,
-show **one GetX preview at a time** using the previewer's filters, or refactor to constructor/scoped injection.
+mount **one GetX preview at a time**, or refactor to constructor/scoped injection. Use the previewer's filters only
+if they unmount other cards; otherwise remove or disable the other GetX preview annotations for that session.
 redline does not provide a focus-mode UI. `tag:` is available for apps that already use tagged lookups.
 
 ### Provider

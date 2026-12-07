@@ -172,6 +172,20 @@ void main() {
         [second['id'], first['id']]);
   });
 
+  test('orders timestamps with different fractional precision chronologically', () async {
+    final older = createComment();
+    final newer = createComment();
+    for (final entry in [
+      {...older, 'createdAt': '2026-12-07T12:00:00.123Z'},
+      {...newer, 'createdAt': '2026-12-07T12:00:00.123001Z'},
+    ]) {
+      store.append({'type': 'created', 'id': entry['id'], 'record': entry});
+    }
+    final response = (await exchange([call('list_comments', {})])).single;
+    expect((textValue(response) as List).map((record) => record['id']),
+        [newer['id'], older['id']]);
+  });
+
   test('invalid writes leave existing comments unchanged', () async {
     final record = createComment();
     final responses = await exchange([

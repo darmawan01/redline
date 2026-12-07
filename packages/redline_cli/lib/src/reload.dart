@@ -31,7 +31,7 @@ void _writeStamp(File file) {
 class ReloadWatcher {
   ReloadWatcher.fromChanges(Stream<String> changes, this.nudge, {void Function(Object)? onError}) {
     _subscriptions.add(changes.listen((path) {
-      if (!path.endsWith('.dart') || File(path).absolute.uri.normalizePath() == nudge.absolute.uri.normalizePath()) return;
+      if (_closed || !path.endsWith('.dart') || File(path).absolute.uri.normalizePath() == nudge.absolute.uri.normalizePath()) return;
       _timer?.cancel();
       _timer = Timer(const Duration(milliseconds: 150), () {
         try {
@@ -69,8 +69,11 @@ class ReloadWatcher {
   final _subscriptions = <StreamSubscription<dynamic>>[];
   StreamController<String>? _changes;
   Timer? _timer;
+  bool _closed = false;
 
   Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
     _timer?.cancel();
     for (final subscription in _subscriptions.reversed) {
       await subscription.cancel();

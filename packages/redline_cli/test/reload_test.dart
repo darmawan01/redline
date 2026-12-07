@@ -57,4 +57,16 @@ void main() {
       await watcher.close();
     }
   });
+
+  test('closing a watcher cancels a pending nudge', () async {
+    final nudge = File('${root.path}/reload.dart');
+    final events = StreamController<String>();
+    final watcher = ReloadWatcher.fromChanges(events.stream, nudge);
+    events.add('${root.path}/screen.dart');
+    await Future<void>.delayed(Duration.zero);
+    await watcher.close();
+    await events.close();
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    expect(nudge.existsSync(), isFalse);
+  });
 }

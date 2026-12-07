@@ -116,8 +116,7 @@ Map<String, dynamic> _callTool(
     final records = store.list(previewId: preview as String?)
         .where((record) => record['status'] == status)
         .toList()
-      ..sort((a, b) => (b['createdAt'] as String? ?? '')
-          .compareTo(a['createdAt'] as String? ?? ''));
+      ..sort((a, b) => _createdAt(b).compareTo(_createdAt(a)));
     return _text(records);
   }
   final id = _requiredString(arguments, 'id');
@@ -154,6 +153,10 @@ String _requiredString(Map<String, dynamic> arguments, String name) {
   }
   return value;
 }
+
+DateTime _createdAt(Map<String, dynamic> record) =>
+    DateTime.tryParse(record['createdAt'] as String? ?? '') ??
+    DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 
 Map<String, dynamic> _text(Object value) => {
   'content': [{'type': 'text', 'text': jsonEncode(value)}],
