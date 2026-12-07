@@ -1,6 +1,6 @@
 # redline: design
 
-Status: draft, Phase 0 (spike) not started.
+Status: draft, Phase 0 spike implemented; live preview checks pending. See [spike.md](spike.md).
 
 ## What it is
 
@@ -50,24 +50,29 @@ const, so everything dynamic is a top-level function reference.
 @RedlinePreview(
   name: 'Profile, empty',
   group: 'Profile',
+  previewId: 'lib/profile/previews.dart#profileEmptyPreview',
   scenario: profileEmpty,          // top-level Scenario function
 )
 Widget profileEmptyPreview() => const ProfileScreen();
 
 Scenario profileEmpty() => Scenario(
-  inject: [
-    getx((g) => g.put<ProfileController>(FakeProfileController.empty())),
+  name: 'profileEmpty',
+  injectors: [
+    GetxInjector(() => Get.put<ProfileController>(FakeProfileController.empty())),
   ],
 );
 ```
 
-- `RedlinePreview` extends the built-in `Preview` and sets `wrapper:` to redline's wrapper. That wrapper builds a
+- `RedlinePreview` extends the built-in `Preview`. On 3.38.7 the generator reconstructs the annotation, including
+  its scenario factory argument, then calls `transform()`. That method sets `wrapper:` to a closure carrying the
+  factory and preview ID. That wrapper builds a
   `RedlineScope`, which runs the scenario's injectors before the first build and their teardown on dispose, then adds
   the comment overlay.
 - `Scenario` holds a list of injectors plus optional theme, locale and size overrides. An injector is
   `setUp()` / `tearDown()` and an optional `wrap(Widget)` (for Provider and Riverpod scopes).
-- If the previewer supports `MultiPreview` (Phase 0 checks), `@RedlineMatrix(scenarios: [...], themes: [...])`
-  expands one preview function into each scenario × theme. If it does not, one annotation per scenario is fine.
+- 3.38.7 has `MultiPreview`. The spike's `@RedlineMatrix(first: scenarioA, second: scenarioB, previewId: '...')`
+  expands two scenarios × light/dark. Scalar factory arguments avoid the generator's missing explicit list-literal
+  serialization branch; the list is created at runtime by the `previews` getter.
 
 ## Comment overlay
 
@@ -86,8 +91,8 @@ Scenario profileEmpty() => Scenario(
 - Binds 127.0.0.1 only. CORS allows `http://localhost:*` and `http://127.0.0.1:*` origins only.
 - `POST /comments`, `GET /comments?preview=<id>`, `GET /comments/<id>/shot.png`.
 - Store lives in `<root>/.redline/`: `comments.jsonl` (append-only events: created, replied, resolved, reopened)
-  and `shots/<id>.png`. The current state of a comment is its events folded in order. Append-only means the sidecar
-  and the MCP server can both write without a lock.
+  and `shots/<id>.png`. The current state of a comment is its events folded in order. The spike has one writer
+  process; append-only alone does not guarantee safe concurrent writes by a future MCP process.
 - `.redline/` should be gitignored by the app. `redline init` adds the line.
 
 Comment record:
@@ -98,6 +103,26 @@ Comment record:
  "widget":"ElevatedButton","ancestors":["Padding","Column","ProfileScreen"],
  "comment":"make this full width","viewport":{"w":390,"h":844},"createdAt":"..."}
 ```
+
+Phase 0 wire contract:
+
+- POST takes the record fields `previewId`, `scenario`, `source` (nullable), `widget`, `ancestors`, `comment`,
+  `viewport`, plus `anchor: {"x": 0.4, "y": 0.6}` (normalized preview coordinates) and `screenshot` (base64 PNG).
+  It assigns `id` and UTC `createdAt`, writes the PNG, appends a created event and returns the record with
+  `status: "open"` and `replies: []` (201). The screenshot bytes are omitted from records and GET responses.
+- `widget` is the deepest hit element's widget type. `source` prefers its nearest ancestor creation location
+  outside Flutter framework code. `sourceWidget` names that element; `hitSource` preserves the deepest element's
+  own location. Both locations may be null when creation tracking is unavailable. Paths are inspector URIs,
+  potentially absolute `file:` URIs; line and column are one-based. No SDK URI rewriting is attempted.
+- GET returns a JSON array, optionally filtered by `?preview=<id>`. Screenshot GET returns `image/png` or 404.
+  Invalid POST fields return 400, unrecognized routes return 404, disallowed origins return 403. OPTIONS returns
+  204 with localhost CORS headers. Upload JSON is limited to 8 MiB.
+- Event lines are `{"type":"created","id":"c_...","record":{...}}`,
+  `{"type":"replied","id":"c_...","note":"..."}`,
+  `{"type":"resolved","id":"c_...","status":"fixed|wontfix","note":"..."}`, or
+  `{"type":"reopened","id":"c_...","note":"..."}`. Replies accumulate in order; resolution/reopen replace
+  status and note. Only creation has an HTTP write endpoint in Phase 0. The store supports folding the others
+  for tests and the future MCP writer.
 
 ## MCP server
 
