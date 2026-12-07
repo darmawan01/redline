@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'package:path/path.dart' as p;
+import 'package:watcher/watcher.dart';
 import 'package:yaml/yaml.dart';
 
 /// Prepare the package without overwriting a user's ignore rules or stamp.
@@ -106,12 +107,18 @@ class ReloadWatcher {
     final changes = StreamController<String>();
     final watcher = ReloadWatcher.fromChanges(changes.stream, nudge, onError: onError);
     try {
+      // package:watcher, not Directory.watch(recursive: true): Dart does not
+      // support recursive watching on Linux, so nested app edits were missed.
+      final ready = <Future<void>>[];
       for (final directory in directories) {
-        watcher._subscriptions.add(directory.watch(recursive: true).listen(
+        final directoryWatcher = DirectoryWatcher(directory.path);
+        watcher._subscriptions.add(directoryWatcher.events.listen(
           (event) => changes.add(event.path),
           onError: changes.addError,
         ));
+        ready.add(directoryWatcher.ready);
       }
+      watcher.ready = Future.wait(ready);
     } catch (_) {
       unawaited(watcher.close());
       unawaited(changes.close());
@@ -122,6 +129,9 @@ class ReloadWatcher {
   }
 
   final File nudge;
+
+  /// Completes once every watched directory is being observed.
+  Future<void> ready = Future<void>.value();
   final _subscriptions = <StreamSubscription<dynamic>>[];
   StreamController<String>? _changes;
   Timer? _timer;

@@ -86,6 +86,7 @@ flutter:
     final nudge = File('${root.path}/reload.dart');
     final watcher = ReloadWatcher.watch([Directory('${root.path}/lib')], nudge);
     try {
+      await watcher.ready;
       File('${source.path}/screen.dart').writeAsStringSync('const a = 1;');
       final deadline = DateTime.now().add(const Duration(seconds: 5));
       while (!nudge.existsSync() && DateTime.now().isBefore(deadline)) {
