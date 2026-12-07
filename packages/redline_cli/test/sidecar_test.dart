@@ -27,7 +27,10 @@ void main() {
     expect(record['status'], 'open');
     expect(record['replies'], ['Working on it']);
     expect(record['note'], 'Try again');
-    expect(File('${root.path}/.redline/comments.jsonl').readAsLinesSync(), hasLength(4));
+    expect(record['latestNote'], 'Try again');
+    store.append({'type': 'replied', 'id': id, 'note': 'Latest reply'});
+    expect(store.list().single['latestNote'], 'Latest reply');
+    expect(File('${root.path}/.redline/comments.jsonl').readAsLinesSync(), hasLength(5));
   });
   test('filtered records retain screenshots and distinct ids', () {
     final a = store.create(input());
@@ -52,6 +55,20 @@ void main() {
     expect(() => store.create({...input(), 'anchor': {'x': 'bad', 'y': 0}}), throwsFormatException);
     expect(() => store.create({...input(), 'viewport': {'w': 0, 'h': 500}}), throwsFormatException);
     expect(store.list(), isEmpty);
+  });
+  test('boxes roundtrip and legacy anchors remain valid', () {
+    final box = {'left': .1, 'top': .2, 'right': .8, 'bottom': .9};
+    final record = store.create({...input(), 'box': box});
+    expect(record['box'], box);
+    expect(store.list().single['box'], box);
+    expect(store.create(input())['box'], isNull);
+    for (final invalid in [
+      {'left': .9, 'top': .2, 'right': .1, 'bottom': .8},
+      {'left': -.1, 'top': .2, 'right': .8, 'bottom': .9},
+      {'left': 'bad', 'top': .2, 'right': .8, 'bottom': .9},
+    ]) {
+      expect(() => store.create({...input(), 'box': invalid}), throwsFormatException);
+    }
   });
 
   group('HTTP', () {

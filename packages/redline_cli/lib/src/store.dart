@@ -3,12 +3,27 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-/// Single-process append-only store. All writes are synchronous within an isolate.
+/// Append-only events protected by a shared cross-process lock file.
 class CommentStore {
   CommentStore(String root) : directory = Directory('$root/.redline');
 
   final Directory directory;
   File get _events => File('${directory.path}/comments.jsonl');
+
+  T _locked<T>(T Function() action) {
+    directory.createSync(recursive: true);
+    final lock = File('${directory.path}/store.lock').openSync(mode: FileMode.append);
+    try {
+      lock.lockSync(FileLock.blockingExclusive);
+      try {
+        return action();
+      } finally {
+        lock.unlockSync();
+      }
+    } finally {
+      lock.closeSync();
+    }
+  }
 
   File shot(String id) {
     if (!RegExp(r'^c_[a-zA-Z0-9_]+$').hasMatch(id)) {
@@ -18,11 +33,10 @@ class CommentStore {
   }
 
   void append(Map<String, dynamic> event) {
-    directory.createSync(recursive: true);
-    _events.writeAsStringSync('${jsonEncode(event)}\n', mode: FileMode.append, flush: true);
+    _locked(() => _events.writeAsStringSync('${jsonEncode(event)}\n', mode: FileMode.append, flush: true));
   }
 
-  List<Map<String, dynamic>> list({String? previewId}) {
+  List<Map<String, dynamic>> list({String? previewId}) => _locked(() {
     final comments = <String, Map<String, dynamic>>{};
     if (!_events.existsSync()) return [];
     for (final line in _events.readAsLinesSync()) {
@@ -39,14 +53,15 @@ class CommentStore {
           };
         case 'replied':
           (comments[id]?['replies'] as List?)?.add(event['note']);
+          comments[id]?['latestNote'] = event['note'];
         case 'resolved':
-          comments[id]?.addAll({'status': event['status'], 'note': event['note']});
+          comments[id]?.addAll({'status': event['status'], 'note': event['note'], 'latestNote': event['note']});
         case 'reopened':
-          comments[id]?.addAll({'status': 'open', 'note': event['note']});
+          comments[id]?.addAll({'status': 'open', 'note': event['note'], 'latestNote': event['note']});
       }
     }
     return comments.values.where((c) => previewId == null || c['previewId'] == previewId).toList();
-  }
+  });
 
   Map<String, dynamic> create(Map<String, dynamic> input) {
     for (final field in ['previewId', 'scenario', 'widget', 'comment']) {
@@ -71,6 +86,15 @@ class CommentStore {
         throw const FormatException('Anchor coordinates must be between zero and one');
       }
     }
+    if (input['box'] != null) {
+      final box = input['box'];
+      if (box is! Map || !['left', 'top', 'right', 'bottom'].every((key) {
+        final value = box[key];
+        return value is num && value.isFinite && value >= 0 && value <= 1;
+      }) || (box['left'] as num) > (box['right'] as num) || (box['top'] as num) > (box['bottom'] as num)) {
+        throw const FormatException('Box must be a normalized rect');
+      }
+    }
     if (!(input['ancestors'] as List).every((value) => value is String)) {
       throw const FormatException('Ancestors must be strings');
     }
@@ -88,7 +112,7 @@ class CommentStore {
     }
     final id = 'c_${DateTime.now().microsecondsSinceEpoch}_${Random.secure().nextInt(1 << 32)}';
     final record = <String, dynamic>{
-      for (final key in ['previewId', 'scenario', 'source', 'sourceWidget', 'hitSource', 'widget', 'ancestors', 'comment', 'viewport', 'anchor'])
+      for (final key in ['previewId', 'scenario', 'source', 'sourceWidget', 'hitSource', 'widget', 'ancestors', 'comment', 'viewport', 'anchor', 'box'])
         key: input[key],
       'id': id,
       'createdAt': DateTime.now().toUtc().toIso8601String(),
