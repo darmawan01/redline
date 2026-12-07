@@ -45,6 +45,14 @@ flutter:
     expect(output, contains('"images/logo.png"'));
     expect(output, contains('"art/"'));
     expect(output, contains('AppFont(family: "Demo Sans", assets: ["fonts/regular.ttf", "fonts/bold.ttf"])'));
+    // The CLI's default root is '.', whose absolute path ends in '/.'.
+    final previous = Directory.current;
+    Directory.current = companion;
+    try {
+      expect(initPackage('.', companion: true), contains('package: "demo"'));
+    } finally {
+      Directory.current = previous;
+    }
     initPackage(companion.path, companion: true);
     expect(File('${companion.path}/.gitignore').readAsLinesSync(), [
       '.redline/', 'pubspec_overrides.yaml', '.dart_tool/', 'build/',

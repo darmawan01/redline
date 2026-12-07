@@ -26,7 +26,7 @@ String initPackage(String root, {bool companion = false, String? appRoot}) {
 String _dartString(String value) => jsonEncode(value).replaceAll(r'$', r'\$');
 
 String _assetsSnippet(Directory companion, String? appRoot) {
-  var app = File(p.join(appRoot ?? companion.absolute.parent.path, 'pubspec.yaml'));
+  var app = File(p.join(appRoot ?? p.dirname(p.normalize(companion.absolute.path)), 'pubspec.yaml'));
   if (appRoot == null && !app.existsSync()) {
     final own = loadYaml(File(p.join(companion.path, 'pubspec.yaml')).readAsStringSync());
     final dependencies = own is Map ? own['dependencies'] : null;
