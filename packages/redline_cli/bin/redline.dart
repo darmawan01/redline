@@ -14,6 +14,7 @@ Future<void> main(List<String> args) async {
     var port = 7878;
     var root = '.';
     var companion = false;
+    var sidecar = Uri.parse('http://127.0.0.1:7878');
     String? nudge;
     final watches = <Directory>[];
     for (var i = 1; i < args.length; i++) {
@@ -27,6 +28,11 @@ Future<void> main(List<String> args) async {
       switch (option) {
         case '--port' when command == 'serve': port = int.parse(value);
         case '--root': root = value;
+        case '--sidecar' when command == 'mcp':
+          sidecar = Uri.parse(value);
+          if (sidecar.scheme != 'http' || sidecar.host.isEmpty || sidecar.hasFragment || sidecar.hasQuery) {
+            throw const FormatException('--sidecar must be an HTTP URL');
+          }
         case '--watch' when command == 'serve': watches.add(Directory(value));
         case '--nudge' when command == 'serve': nudge = value;
         default: throw FormatException('Unknown option: $option');
@@ -37,7 +43,7 @@ Future<void> main(List<String> args) async {
       return;
     }
     if (command == 'mcp') {
-      await serveMcp(CommentStore(root), stdin, stdout);
+      await serveMcp(CommentStore(root), stdin, stdout, sidecar: sidecar);
       await stdout.flush();
       return;
     }
@@ -67,7 +73,7 @@ Future<void> main(List<String> args) async {
   } on FormatException catch (error) {
     stderr.writeln('${error.message}\nUsage: redline init [--companion] [--root <dir>]\n'
         '       redline serve [--port 7878] [--root <dir>] [--watch <dir> ... --nudge <file>]\n'
-        '       redline mcp [--root <dir>]\n'
+        '       redline mcp [--root <dir>] [--sidecar http://127.0.0.1:7878]\n'
         '       redline preview [--app <dir>] [--port 7878] [--flutter <binary>]\n'
         '                       [--web-server] [--no-sidecar] [--seed-lock] [-- <flutter args>]');
     exitCode = 64;

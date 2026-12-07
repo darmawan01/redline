@@ -33,6 +33,7 @@ class _RedlineOverlayState extends State<RedlineOverlay> {
   bool _mode = false;
   bool _saving = false;
   bool _polling = false;
+  int _reloadGeneration = 0;
   String? _error;
   Rect? _outline;
   Offset? _anchor;
@@ -42,6 +43,7 @@ class _RedlineOverlayState extends State<RedlineOverlay> {
   @override
   void reassemble() {
     super.reassemble();
+    _reloadGeneration++;
     if (_editorPortal.isShowing) _editorPortal.hide();
     _selection = null;
     _outline = null;
@@ -65,10 +67,54 @@ class _RedlineOverlayState extends State<RedlineOverlay> {
       if (response.statusCode != 200) throw StateError('GET ${response.statusCode}');
       final records = (jsonDecode(response.body) as List).cast<Map<String, dynamic>>();
       if (mounted) setState(() => _comments = records);
+      if (mounted) await _answerCaptures();
     } catch (_) {
       // Sidecar may start after the preview. Submission reports connection errors.
     } finally {
       _polling = false;
+    }
+  }
+
+  Future<void> _answerCaptures() async {
+    final uri = Uri.http('127.0.0.1:7878', '/captures/pending', {
+      'preview': widget.previewId,
+    });
+    final response = await _client.get(uri).timeout(const Duration(seconds: 3));
+    if (!mounted || response.statusCode != 200) return;
+    final pending = jsonDecode(response.body) as List<dynamic>;
+    for (final request in pending) {
+      if (!mounted) return;
+      final id = (request as Map<String, dynamic>)['id'] as String;
+      // A reload may arrive while a frame or PNG is being produced. In that
+      // case discard that image and wait for the new content to paint.
+      while (mounted) {
+        final generation = _reloadGeneration;
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted) return;
+        if (generation != _reloadGeneration) continue;
+        final boundary =
+            _boundary.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+        if (boundary == null || boundary.debugNeedsPaint) break;
+        final image = await boundary.toImage(pixelRatio: 1);
+        try {
+          final png = await image.toByteData(format: ui.ImageByteFormat.png);
+          if (!mounted) return;
+          if (generation != _reloadGeneration) continue;
+          if (png == null) break;
+          await _client
+              .post(
+                Uri.http('127.0.0.1:7878', '/captures/$id'),
+                headers: {'content-type': 'application/json'},
+                body: jsonEncode({
+                  'screenshot': base64Encode(png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes)),
+                }),
+              )
+              .timeout(const Duration(seconds: 3));
+        } finally {
+          image.dispose();
+        }
+        break;
+      }
     }
   }
 

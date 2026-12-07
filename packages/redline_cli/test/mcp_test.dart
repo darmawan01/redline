@@ -62,7 +62,7 @@ void main() {
     'screenshot': 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
   });
 
-  test('negotiates initialization and advertises the four tools', () async {
+  test('negotiates initialization and advertises the five tools', () async {
     final responses = await exchange([
       request('initialize', {'protocolVersion': '2024-11-05'}),
       {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
@@ -74,7 +74,7 @@ void main() {
     expect(responses[0]['result']['capabilities'], contains('tools'));
     expect(
       (responses[1]['result']['tools'] as List).map((tool) => tool['name']),
-      ['list_comments', 'get_comment', 'reply', 'resolve'],
+      ['capture', 'list_comments', 'get_comment', 'reply', 'resolve'],
     );
     expect(responses[2]['result'], isEmpty);
   });
