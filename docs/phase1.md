@@ -19,6 +19,10 @@ Total Flutter tests: **13 passed, 0 failed**. The CLI has **25 tests written** (
 4 initialization/watcher tests). Run `dart test --reporter expanded` in `packages/redline_cli` where standalone
 Dart starts successfully. No standalone Dart command, widget previewer or browser was run for Phase 1.
 
+An initial run of `comment tap selects an element and does not activate the target` hung because the test awaited
+reassembly before pumping its scheduled frame. Corrected the pump order, reran the complete suite successfully
+with the results above, and interrupted the obsolete hung run.
+
 The GetX tests cover three scopes reading the same type in both `initState` and `build`, repeated scope rebuilds,
 one scope's disposal, tagged dependencies, one fake creation per scope and lifecycle counts. Overlay tests cover
 HTTP submission with a real PNG, normalized hit geometry, legacy anchors, latest-note tooltips and reload cleanup.
