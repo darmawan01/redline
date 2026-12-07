@@ -3,22 +3,73 @@ import 'package:redline_cli/redline_cli.dart';
 
 Future<void> main(List<String> args) async {
   try {
-    if (args.isEmpty || args.first != 'serve') throw const FormatException('Expected serve');
+    if (args.isEmpty || !['serve', 'init', 'mcp'].contains(args.first)) {
+      throw const FormatException('Expected serve, init or mcp');
+    }
+    final command = args.first;
     var port = 7878;
     var root = '.';
-    for (var i = 1; i < args.length; i += 2) {
+    var companion = false;
+    String? nudge;
+    final watches = <Directory>[];
+    for (var i = 1; i < args.length; i++) {
+      if (args[i] == '--companion' && command == 'init') {
+        companion = true;
+        continue;
+      }
       if (i + 1 >= args.length) throw const FormatException('Missing option value');
-      switch (args[i]) {
-        case '--port': port = int.parse(args[i + 1]);
-        case '--root': root = args[i + 1];
-        default: throw FormatException('Unknown option: ${args[i]}');
+      final option = args[i];
+      final value = args[++i];
+      switch (option) {
+        case '--port' when command == 'serve': port = int.parse(value);
+        case '--root': root = value;
+        case '--watch' when command == 'serve': watches.add(Directory(value));
+        case '--nudge' when command == 'serve': nudge = value;
+        default: throw FormatException('Unknown option: $option');
       }
     }
+    if (command == 'init') {
+      stdout.writeln(initPackage(root, companion: companion));
+      return;
+    }
+    if (command == 'mcp') {
+      await serveMcp(CommentStore(root), stdin, stdout);
+      await stdout.flush();
+      return;
+    }
     if (port < 0 || port > 65535) throw const FormatException('Invalid port');
-    final server = await serve(CommentStore(root), port: port);
+    if (watches.isNotEmpty != (nudge != null)) {
+      throw const FormatException('--watch and --nudge must be supplied together');
+    }
+    ReloadWatcher? watcher;
+    if (nudge != null) {
+      watcher = ReloadWatcher.watch(watches, File(nudge), onError: (error) => stderr.writeln('Reload watcher: $error'));
+    }
+    HttpServer server;
+    try {
+      server = await serve(CommentStore(root), port: port);
+    } catch (_) {
+      await watcher?.close();
+      rethrow;
+    }
+    Future<void> stop(ProcessSignal signal) async {
+      await watcher?.close();
+      await server.close(force: true);
+      exit(0);
+    }
+    ProcessSignal.sigint.watch().listen(stop);
+    ProcessSignal.sigterm.watch().listen(stop);
     stdout.writeln('redline listening on http://127.0.0.1:${server.port} (root: ${Directory(root).absolute.path})');
   } on FormatException catch (error) {
-    stderr.writeln('${error.message}\nUsage: redline serve --port 7878 --root <dir>');
+    stderr.writeln('${error.message}\nUsage: redline init [--companion] [--root <dir>]\n'
+        '       redline serve [--port 7878] [--root <dir>] [--watch <dir> ... --nudge <file>]\n'
+        '       redline mcp [--root <dir>]');
     exitCode = 64;
+  } on FileSystemException catch (error) {
+    stderr.writeln('redline: ${error.message} (${error.path})');
+    exitCode = 1;
+  } on SocketException catch (error) {
+    stderr.writeln('redline: ${error.message}');
+    exitCode = 1;
   }
 }
