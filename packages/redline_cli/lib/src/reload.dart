@@ -6,7 +6,37 @@ import 'package:watcher/watcher.dart';
 import 'package:yaml/yaml.dart';
 
 /// Prepare the package without overwriting a user's ignore rules or stamp.
-String initPackage(String root, {bool companion = false, String? appRoot}) {
+String initPackage(String root, {bool companion = false, String? appRoot, bool local = false}) {
+  final excluded = local ? excludeLocally(root) : null;
+  final note = excluded == null ? '' : '$excluded\n';
+  return note + _initPackage(root, companion: companion, appRoot: appRoot);
+}
+
+/// Hide [root] from git in this clone only, through `info/exclude`, which is
+/// never committed. Returns a message, or why nothing was written.
+String excludeLocally(String root) {
+  final directory = Directory(root).absolute;
+  final result = Process.runSync('git', ['-C', directory.path, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir']);
+  if (result.exitCode != 0) return 'Not in a git repository; nothing excluded.';
+  final lines = (result.stdout as String).trim().split('\n');
+  final top = lines[0];
+  final common = lines[1];
+  // rev-parse prints the resolved toplevel, so resolve the package path too
+  // (macOS temp folders sit behind a /var -> /private/var link).
+  final relative = p.relative(directory.resolveSymbolicLinksSync(), from: Directory(top).resolveSymbolicLinksSync());
+  if (relative == '.') return 'Package is the repository root; nothing excluded.';
+  final entry = '/${p.posix.joinAll(p.split(relative))}/';
+  final exclude = File(p.join(common, 'info', 'exclude'));
+  final text = exclude.existsSync() ? exclude.readAsStringSync() : '';
+  if (text.split(RegExp(r'\r?\n')).map((line) => line.trim()).contains(entry)) {
+    return '$entry is already in ${exclude.path}.';
+  }
+  exclude.parent.createSync(recursive: true);
+  exclude.writeAsStringSync('$text${text.isNotEmpty && !text.endsWith('\n') ? '\n' : ''}$entry\n');
+  return 'Added $entry to ${exclude.path} (this clone only; never committed).';
+}
+
+String _initPackage(String root, {bool companion = false, String? appRoot}) {
   final directory = Directory(root);
   if (!File('${directory.path}/pubspec.yaml').existsSync()) {
     throw const FormatException('Run init in a package containing pubspec.yaml');

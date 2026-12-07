@@ -59,6 +59,31 @@ flutter:
     ]);
   });
 
+  test('init --local excludes the companion in this clone only, once', () {
+    final git = Process.runSync('git', ['init', '-q', root.path]);
+    expect(git.exitCode, 0);
+    final companion = Directory('${root.path}/previews')..createSync();
+    File('${companion.path}/pubspec.yaml').writeAsStringSync('name: demo_previews\n');
+    final output = initPackage(companion.path, companion: true, local: true);
+    expect(output, contains('Added /previews/'));
+    final exclude = File('${root.path}/.git/info/exclude');
+    expect(exclude.readAsLinesSync().where((line) => line == '/previews/'), hasLength(1));
+    expect(initPackage(companion.path, companion: true, local: true), contains('already in'));
+    expect(exclude.readAsLinesSync().where((line) => line == '/previews/'), hasLength(1));
+    final status = Process.runSync('git', ['-C', root.path, 'status', '--porcelain']);
+    expect(status.stdout, isEmpty);
+    // Without --local nothing is hidden.
+    final other = Directory('${root.path}/other')..createSync();
+    File('${other.path}/pubspec.yaml').writeAsStringSync('name: other\n');
+    initPackage(other.path);
+    expect(exclude.readAsStringSync(), isNot(contains('/other/')));
+  });
+
+  test('init --local outside git writes nothing', () {
+    File('${root.path}/pubspec.yaml').writeAsStringSync('name: sample\n');
+    expect(excludeLocally(root.path), contains('Not in a git repository'));
+  });
+
   test('watch debounces Dart edits and ignores other files and nudge', () async {
     final source = Directory('${root.path}/app/lib/nested')..createSync(recursive: true);
     final nudge = File('${root.path}/app/lib/redline_reload.g.dart');

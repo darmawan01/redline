@@ -74,6 +74,8 @@ redline init --companion
 `pubspec_overrides.yaml`, `.dart_tool/` and `build/`, creates `lib/redline_reload.g.dart` without overwriting
 an existing file, and prints the import and an app-assets scenario to paste into a preview. It reads the app's
 pubspec at `..`, or its single app path dependency; use `--app <dir>` for another layout.
+To try redline on an app without committing the companion, add `--local`: it lists the companion folder in
+the clone's `.git/info/exclude`, which git never commits, so `git status` stays clean for that clone only.
 For previews in a subdirectory, adjust the relative import. Create `lib/hello_preview.dart`:
 
 ```dart

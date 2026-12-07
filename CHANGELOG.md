@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added `redline init --local`, which hides the companion folder through the clone's `.git/info/exclude`.
+
 ## 0.1.0
 
 - Added Flutter preview scenarios, GetX injectors and comment pins with source locations and screenshots.
