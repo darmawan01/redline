@@ -1,0 +1,7 @@
+{
+  "name": "redline",
+  "version": "0.1.0",
+  "description": "Read Flutter preview comments, check fixes with fresh captures, and resolve them.",
+  "author": {"name": "redline contributors"},
+  "license": "MIT"
+}

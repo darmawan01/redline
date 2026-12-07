@@ -1,0 +1,8 @@
+{
+  "name": "redline",
+  "metadata": {"description": "Flutter preview comments and screenshot checks"},
+  "owner": {"name": "redline contributors"},
+  "plugins": [
+    {"name": "redline", "source": "./claude-plugin", "description": "Flutter preview comment loop", "version": "0.1.0"}
+  ]
+}
