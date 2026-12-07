@@ -1,6 +1,7 @@
 # redline: design
 
-Status: draft, Phase 0 spike implemented; live preview checks pending. See [spike.md](spike.md).
+Status: Phase 1 implemented; CLI runtime tests await the orchestrator. Phase 0 live results established source lookup, PNG capture and HTTP, and exposed the
+GetX and companion watcher limits addressed here. See [spike.md](spike.md) and [the setup guide](../README.md).
 
 ## What it is
 
@@ -32,9 +33,10 @@ redline only uses the hooks the previewer gives us.
 redline/
   packages/
     redline/          Flutter package: preview annotation, RedlineScope, overlay, scenario helpers
-    redline_getx/     GetX injector (Get.reset + Get.put fakes per preview)
+    redline_getx/     Scope-owned GetX fakes, with factory registrations reasserted before builds
     redline_cli/      Dart CLI: `redline serve` (HTTP sidecar) and `redline mcp` (MCP stdio server)
   example/            Small example app with GetX + Provider screens, fakes and previews
+  previews_companion/ Companion preview package and imported reload stamp
   docs/
 ```
 
@@ -58,7 +60,7 @@ Widget profileEmptyPreview() => const ProfileScreen();
 Scenario profileEmpty() => Scenario(
   name: 'profileEmpty',
   injectors: [
-    GetxInjector(() => Get.put<ProfileController>(FakeProfileController.empty())),
+    GetxInjector<ProfileController>(() => FakeProfileController.empty()),
   ],
 );
 ```
@@ -68,8 +70,18 @@ Scenario profileEmpty() => Scenario(
   factory and preview ID. That wrapper builds a
   `RedlineScope`, which runs the scenario's injectors before the first build and their teardown on dispose, then adds
   the comment overlay.
-- `Scenario` holds a list of injectors plus optional theme, locale and size overrides. An injector is
-  `setUp()` / `tearDown()` and an optional `wrap(Widget)` (for Provider and Riverpod scopes).
+- `Scenario` holds a name and list of injectors. An injector is `setUp()` / `tearDown()`, an optional
+  `beforeBuild()` hook and `wrap(Widget)` (for Provider and Riverpod scopes). Size/brightness belong to the annotation;
+  theme and locale can be supplied by a wrapper. Instances are retained until disposal, so fake initialization
+  changes may require remounting after hot reload.
+- `GetxInjector<T>` creates one fake per scope. Before the scope's subtree builds it force-deletes the previous
+  factory registration and installs `Get.create<T>(() => instance)`. In GetX 4.7.x a factory registration stores no
+  dependency, so deleting it does not close the held instance. `onStart` is guarded by GetX; scope disposal calls
+  `onDelete` once and removes the registration only if `Get.find<T>()` still returns that scope's instance.
+  This avoids both the non-replacing `Get.put` behavior and repeated lifecycle shutdown during scope switches.
+  The type/tag is owned by the preview; app bindings must not replace it. GetX remains global: callbacks, timers
+  and independent descendant rebuilds can find a sibling's fake. Hold the controller, use scoped injection, or
+  mount one GetX preview at a time with the previewer's filters. No focus-mode UI is implemented.
 - 3.38.7 has `MultiPreview`. The spike's `@RedlineMatrix(first: scenarioA, second: scenarioB, previewId: '...')`
   expands two scenarios × light/dark. Scalar factory arguments avoid the generator's missing explicit list-literal
   serialization branch; the list is created at runtime by the `previews` getter.
@@ -83,17 +95,27 @@ Scenario profileEmpty() => Scenario(
 - The screenshot comes from the preview's `RepaintBoundary`, as PNG.
 - Saved comments show as numbered pins with their status (open, fixed, wontfix). An agent's note shows on the pin.
   The overlay polls the sidecar every 2s.
+- Selection outlines and the editor clear in `reassemble`. A comment saves the normalized hit widget box and places
+  its pin at that box's top-right corner. Existing anchor-only records still render. Boxes describe geometry at
+  comment time, not a persistent widget identity; pins can drift after layout changes. Tooltips use the latest
+  reply/resolution/reopen note in event order.
 
 ## Sidecar and store
 
-`redline serve [--port 7878] [--root .]`:
+`redline serve [--port 7878] [--root .] [--watch <dir> ... --nudge <file>]`:
 
 - Binds 127.0.0.1 only. CORS allows `http://localhost:*` and `http://127.0.0.1:*` origins only.
 - `POST /comments`, `GET /comments?preview=<id>`, `GET /comments/<id>/shot.png`.
 - Store lives in `<root>/.redline/`: `comments.jsonl` (append-only events: created, replied, resolved, reopened)
-  and `shots/<id>.png`. The current state of a comment is its events folded in order. The spike has one writer
-  process; append-only alone does not guarantee safe concurrent writes by a future MCP process.
-- `.redline/` should be gitignored by the app. `redline init` adds the line.
+  and `shots/<id>.png`. The current state of a comment is its events folded in order. HTTP and MCP readers/writers
+  take the same blocking file lock (`store.lock`) while reading or appending complete event lines. This protects
+  cooperating processes. A crash between PNG creation and append can leave an orphan image; corrupt JSONL still
+  requires repair.
+- `redline init [--companion] [--root .]` idempotently adds `.redline/` to the owning package's `.gitignore`.
+  With `--companion` it also creates `lib/redline_reload.g.dart` containing a const stamp and prints the import.
+- Repeatable `--watch` directories are watched recursively. Dart file events are debounced by 150ms and rewrite
+  `--nudge` with a new stamp. The nudge itself and non-Dart paths are ignored. Watch and nudge are required together;
+  paths are relative to the process working directory, independently of the store root.
 
 Comment record:
 
@@ -104,12 +126,14 @@ Comment record:
  "comment":"make this full width","viewport":{"w":390,"h":844},"createdAt":"..."}
 ```
 
-Phase 0 wire contract:
+Wire contract (Phase 1 additions remain compatible with Phase 0 records):
 
 - POST takes the record fields `previewId`, `scenario`, `source` (nullable), `widget`, `ancestors`, `comment`,
   `viewport`, plus `anchor: {"x": 0.4, "y": 0.6}` (normalized preview coordinates) and `screenshot` (base64 PNG).
   It assigns `id` and UTC `createdAt`, writes the PNG, appends a created event and returns the record with
   `status: "open"` and `replies: []` (201). The screenshot bytes are omitted from records and GET responses.
+  New submissions also include `box: {"left": 0.2, "top": 0.3, "right": 0.7, "bottom": 0.5}` in normalized
+  preview coordinates; it is validated and persisted when present. `anchor` remains for older consumers.
 - `widget` is the deepest hit element's widget type. `source` prefers its nearest ancestor creation location
   outside Flutter framework code. `sourceWidget` names that element; `hitSource` preserves the deepest element's
   own location. Both locations may be null when creation tracking is unavailable. Paths are inspector URIs,
@@ -121,16 +145,19 @@ Phase 0 wire contract:
   `{"type":"replied","id":"c_...","note":"..."}`,
   `{"type":"resolved","id":"c_...","status":"fixed|wontfix","note":"..."}`, or
   `{"type":"reopened","id":"c_...","note":"..."}`. Replies accumulate in order; resolution/reopen replace
-  status and note. Only creation has an HTTP write endpoint in Phase 0. The store supports folding the others
-  for tests and the future MCP writer.
+  status and note. Folding also exposes `latestNote`, updated by each reply/resolution/reopen event, so a new
+  reply after a resolution can appear on the pin. HTTP creates comments; MCP appends replies and resolutions.
 
 ## MCP server
 
-`redline mcp [--root .]` (stdio). Tools:
+`redline mcp [--root .]` uses newline-delimited UTF-8 JSON-RPC 2.0 over stdio, with diagnostics on stderr.
+The small server implements `initialize`, `ping`, `tools/list` and `tools/call`; notifications have no response.
+It negotiates MCP versions 2024-11-05, 2025-03-26 or 2025-06-18 (returning the latest supported version for an
+unknown requested version). It shares the locked append-only store with `serve` and does not call HTTP. Tools:
 
 | Tool | Does |
 |---|---|
-| `list_comments(status?)` | open comments by default, newest first |
+| `list_comments(status?, preview?)` | open comments by default, newest first, optionally restricted to a preview |
 | `get_comment(id)` | full record plus the screenshot as an image |
 | `reply(id, note)` | adds a note the user sees on the pin |
 | `resolve(id, note, status=fixed\|wontfix)` | closes it with a note |
@@ -150,9 +177,13 @@ my_app/
       profile/
         fakes.dart
         profile_previews.dart
+      redline_reload.g.dart  # imported and referenced by a preview
 ```
 
-`flutter widget-preview start` runs inside `previews/`. The app's `lib/` and `pubspec.yaml` get no annotations, no
+`redline init --companion`, `redline serve --root . --watch ../lib --nudge lib/redline_reload.g.dart` and
+`flutter widget-preview start` run inside `previews/` (serve and previewer in separate terminals).
+The previewer only watches its own package; the generated file bridges app dependency edits into that watcher.
+The app's `lib/` and `pubspec.yaml` get no annotations, no
 fakes and no new dependency. Release builds are not affected at all. The only changes an app ever takes are the
 injection refactors listed below, and those are the same changes that make a widget testable.
 
@@ -165,7 +196,7 @@ injection refactors listed below, and those are the same changes that make a wid
 3. State can be built as plain data. Named fakes (`FakeX.empty()`, `FakeX.loading()`, `FakeX.error()`) become the
    scenarios.
 4. Platform side effects (sound, vibration, platform channels, storage) sit behind an injectable interface.
-5. Fakes and previews live next to the feature, in a `previews/` folder.
+5. Fakes and previews live in the companion package, organized by feature.
 
 ## Phases
 
@@ -195,7 +226,7 @@ and an overlay widget test that submits a comment to a fake client.
 ### Phase 2: agent check
 
 `capture(previewId)`: the sidecar queues a request, the overlay picks it up on its next poll and uploads a fresh
-screenshot. Scenario × theme matrix if Phase 0 found `MultiPreview`.
+screenshot. The scenario × light/dark matrix already uses the `MultiPreview` confirmed in Phase 0.
 
 ### Not in scope
 

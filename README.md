@@ -6,4 +6,210 @@ redline builds on Flutter's built-in widget previewer (3.38+). It adds scenarios
 Riverpod or singletons, a tap-to-comment overlay that records the widget's source line and a screenshot, and an MCP
 server that hands those comments to an agent.
 
-Early days. Design: [docs/design.md](docs/design.md).
+Phase 1 prototype, tested with Flutter 3.38.7 / Dart 3.10.7. The [live spike results](docs/spike.md#live-results-2026-12-07-flutter-3387-flutter-widget-preview-start---web-server-headless-chrome)
+explain the GetX and companion reload work. See [the design](docs/design.md) for the wire format.
+
+## Install
+
+Clone this repository to `/path/to/redline`. The packages are local and are not published to pub.dev yet.
+Use Dart from your Flutter SDK, and add its `bin` directory and Dart's pub-cache `bin` to PATH.
+
+```sh
+dart pub global activate --source path /path/to/redline/packages/redline_cli
+```
+
+Add `redline` to the Flutter package that owns your previews. Add `redline_getx` only if you use GetX:
+
+```yaml
+dependencies:
+  flutter:
+    sdk: flutter
+  my_app:
+    path: ..
+  redline:
+    path: /path/to/redline/packages/redline
+  redline_getx:
+    path: /path/to/redline/packages/redline_getx
+```
+
+## Companion layout
+
+Keep preview dependencies and fakes in a separate Flutter package. Your app's pubspec stays unchanged.
+
+```text
+my_app/
+  pubspec.yaml
+  lib/
+  previews/
+    pubspec.yaml          # dependencies above; name: my_app_previews
+    .gitignore            # .redline/
+    lib/
+      redline_reload.g.dart
+      profile/
+        fakes.dart
+        profile_previews.dart
+```
+
+The repository's runnable examples are `example/` and `previews_companion/`.
+
+## Five-minute quickstart
+
+Starting with a Flutter app and the companion pubspec above, run these commands inside `my_app/previews/`:
+
+```sh
+flutter pub get
+redline init --companion
+```
+
+`init` adds `.redline/` to this package's `.gitignore`. `--companion` also creates
+`lib/redline_reload.g.dart` without overwriting an existing file and prints the import to add to a preview.
+For previews in a subdirectory, adjust the relative import. Create `lib/hello_preview.dart`:
+
+```dart
+import 'package:flutter/material.dart';
+import 'package:redline/redline.dart';
+import 'redline_reload.g.dart';
+
+Scenario helloState() => const Scenario(name: 'hello');
+
+@RedlinePreview(
+  name: 'Hello',
+  previewId: 'lib/hello_preview.dart#hello',
+  scenario: helloState,
+)
+Widget hello() {
+  assert(redlineReloadStamp.isNotEmpty);
+  return const Material(child: Center(child: Text('Hello preview')));
+}
+```
+
+Start the sidecar in one terminal, still inside the companion:
+
+```sh
+redline serve --root . --watch ../lib --nudge lib/redline_reload.g.dart
+```
+
+In another terminal, in the same directory:
+
+```sh
+flutter widget-preview start
+```
+
+Open the URL it prints. Toggle comment mode, tap the text, write a note and save. A numbered pin appears.
+The sidecar stores records and PNGs in `previews/.redline/` and the overlay polls for replies every two seconds.
+Saving an app Dart file now updates the generated companion stamp after about 150ms; that edit triggers the
+previewer's own watcher. Repeat `--watch <dir>` for additional path dependencies. Paths are relative to the shell's
+working directory; `--root` chooses the comment store only. `--watch` requires `--nudge`, and vice versa.
+
+Connect a coding agent to the **same absolute store root**. For Claude Code:
+
+```sh
+claude mcp add --transport stdio redline -- redline mcp --root /absolute/path/my_app/previews
+```
+
+For Codex, add this to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.redline]
+command = "/absolute/path/to/redline"
+args = ["mcp", "--root", "/absolute/path/my_app/previews"]
+```
+
+Use the executable path from your pub-cache `bin` directory if the agent does not inherit your PATH.
+Client setup references: [Claude Code](https://code.claude.com/docs/en/mcp),
+[Codex](https://developers.openai.com/codex/mcp).
+
+Ask the agent to list open comments, inspect a comment and screenshot, edit the app, and resolve it with a note.
+The tools are `list_comments(status?, preview?)` (open by default, newest first), `get_comment(id)`,
+`reply(id, note)`, and `resolve(id, note, status)` where status is `fixed` or `wontfix`.
+MCP uses stdio and reads the same files as `serve`; it does not need the HTTP server to read or reply.
+
+## Scenarios
+
+A scenario is a named list of injectors. Its factory must be a public top-level function so the preview generator
+can reconstruct the annotation. `RedlineScope` runs `setUp` before mounting the screen, calls `beforeBuild` on
+scope builds, applies each injector's `wrap`, and runs `tearDown` in reverse order on disposal.
+Async setup is supported. Instances live for the scope's lifetime; changing fake initialization during hot reload
+may require remounting the preview. Size and brightness belong to the annotation; theme and locale can be supplied
+by an injector wrapper. `RedlineMatrix(first:, second:, previewId:)` expands two scenarios across light and dark.
+
+### GetX
+
+```dart
+Scenario profileEmpty() => Scenario(name: 'empty', injectors: [
+  GetxInjector<ProfileController>(() => FakeProfileController.empty()),
+]);
+```
+
+Create the fake with the factory; the adapter handles GetX registration. It creates one instance per scope and
+replaces a `Get.create` factory before the scope's subtree builds. This factory registration does not close a
+sibling's controller when switched. `onInit` runs once when first found; scope teardown runs `onClose` once and
+removes the registration only when it still points at that scope's instance. GetX 4.7.x `Get.put` alone cannot
+replace a registered value. Do not register additional app bindings for the same type/tag inside the preview.
+
+**Limit:** GetX still has one global registry. Code that calls `Get.find` later from a timer, callback, or a
+descendant rebuild that does not rebuild its `RedlineScope` can see another preview's instance. Hold the injected
+controller in the widget, as `GetBuilder`/`Obx` consumers normally do. If the screen needs repeated global lookups,
+show **one GetX preview at a time** using the previewer's filters, or refactor to constructor/scoped injection.
+redline does not provide a focus-mode UI. `tag:` is available for apps that already use tagged lookups.
+
+### Provider
+
+Provider needs no redline adapter. Supply a normal widget scope, and dispose the model you created:
+
+```dart
+class CatalogInjector extends Injector {
+  late CatalogModel model;
+  @override
+  void setUp() { model = FakeCatalogModel.empty(); }
+  @override
+  Widget wrap(Widget child) => ChangeNotifierProvider<CatalogModel>.value(
+    value: model, child: child,
+  );
+  @override
+  void tearDown() { model.dispose(); }
+}
+
+Scenario catalogEmpty() => Scenario(name: 'empty', injectors: [CatalogInjector()]);
+```
+
+### Riverpod
+
+Use your provider's override API inside a `ProviderScope`. For a simple `Provider<ProfileRepository>`:
+
+```dart
+class RepositoryInjector extends Injector {
+  late ProfileRepository repository;
+  @override
+  void setUp() { repository = FakeProfileRepository.empty(); }
+  @override
+  Widget wrap(Widget child) => ProviderScope(
+    overrides: [profileRepositoryProvider.overrideWithValue(repository)],
+    child: child,
+  );
+  @override
+  void tearDown() { repository.dispose(); }
+}
+```
+
+Adapt disposal to the interface you own; notifier providers can use `overrideWith` to create a fake notifier.
+Provider and Riverpod widget scopes keep siblings separate without a global-registry adapter.
+
+## What an app needs to fit
+
+- A screen can build without booting the app. Inject controllers, repositories and state through constructors,
+  GetX, Provider or Riverpod rather than constructing live services in `build` or field initializers.
+- Controllers depend on replaceable interfaces. Scenarios can construct empty, loading, data and error states
+  as plain data, with no network login or database startup.
+- Widgets run on Flutter web. Put storage, platform channels, sound and other native side effects behind
+  injectable interfaces and supply web-safe fakes. A native import that cannot compile for web also needs separation.
+- Use finite preview dimensions. Debug creation tracking supplies source locations; without it comments retain
+  widget type and ancestors. PNGs capture preview content, excluding the overlay.
+
+Hot reload clears the selection outline and editor. Saved pins retain normalized widget boxes from comment time,
+so they can drift after layout changes; they do not track widget identity. Older tap-anchor records still render.
+The tooltip shows status and the latest reply or resolution note. Fresh agent-triggered capture is Phase 2.
+
+The HTTP server binds to `127.0.0.1:7878`, accepts localhost HTTP origins and limits uploads to 8 MiB. HTTP and MCP
+lock the append-only event log for reads and writes. A crash can leave an orphan PNG; damaged JSONL needs manual
+repair. This is local tooling with no hosted account or service.
