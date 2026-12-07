@@ -4,6 +4,21 @@ import 'package:provider/provider.dart';
 
 enum LoadState { loading, data, error }
 
+extension PreviewTextStyles on TextTheme {
+  TextStyle get previewTitle => titleLarge!.copyWith(fontWeight: FontWeight.w700);
+}
+
+/// Reads the global GetX context, as existing app text-style getters often do.
+class GetxThemeScreen extends StatelessWidget {
+  const GetxThemeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Get.theme.colorScheme.surface,
+    child: Center(child: Text('GetX themed text', style: Get.textTheme.previewTitle)),
+  );
+}
+
 class ProfileController extends GetxController {
   ProfileController({required LoadState initial, required this.label}) : state = initial.obs;
   final Rx<LoadState> state;

@@ -1,6 +1,56 @@
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:get/instance_manager.dart';
 import 'package:redline/redline.dart';
+
+/// Supplies the root Navigator context used by GetX's theme/media-query getters.
+///
+/// Each scope owns a key under [theme] (or the inherited Theme when omitted).
+/// GetX still has one global root key: callbacks, timers and descendant rebuilds
+/// that bypass this wrapper can see another scope's context. Window-based
+/// Get.size/Get.width/Get.height do not report the preview's MediaQuery size.
+class GetxContextInjector extends Injector {
+  GetxContextInjector({this.theme});
+
+  final ThemeData? theme;
+  final _key = GlobalKey<NavigatorState>(debugLabel: 'redline GetX context');
+  static final _scopes = <GetxContextInjector>[];
+  static GlobalKey<NavigatorState>? _hostKey;
+
+  @override
+  void setUp() {
+    if (_scopes.contains(this)) return;
+    if (_scopes.isEmpty) _hostKey = Get.key;
+    _scopes.add(this);
+  }
+
+  @override
+  void beforeBuild() => Get.addKey(_key);
+
+  @override
+  Widget wrap(Widget child) {
+    Widget navigator = Navigator(
+      key: _key,
+      pages: [MaterialPage<void>(child: Builder(builder: (context) {
+        // Navigator routes may build after sibling scopes. Reassert here too,
+        // when our Navigator is mounted and its themed context is available.
+        beforeBuild();
+        return child;
+      }))],
+      onDidRemovePage: (_) {},
+    );
+    if (theme case final data?) navigator = Theme(data: data, child: navigator);
+    return navigator;
+  }
+
+  @override
+  void tearDown() {
+    if (!_scopes.remove(this)) return;
+    if (identical(Get.key, _key)) {
+      Get.addKey(_scopes.isEmpty ? _hostKey! : _scopes.last._key);
+    }
+    if (_scopes.isEmpty) _hostKey = null;
+  }
+}
 
 /// Makes this scope's instance current while its subtree builds.
 ///

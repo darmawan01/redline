@@ -147,8 +147,9 @@ MCP uses stdio and reads the same files as `serve`; it does not need the HTTP se
 ## Scenarios
 
 A scenario is a named list of injectors. Its factory must be a public top-level function so the preview generator
-can reconstruct the annotation. `RedlineScope` runs `setUp` before mounting the screen, calls `beforeBuild` on
-scope builds, applies each injector's `wrap`, and runs `tearDown` in reverse order on disposal.
+can reconstruct the annotation. `RedlineScope` runs `setUp` before mounting the screen, applies each injector's
+`wrap`, calls `beforeBuild` at the content boundary before the screen builds, and runs `tearDown` in reverse
+order on disposal. This also handles wrappers such as Navigator that defer their children's builds.
 Async setup is supported. Instances live for the scope's lifetime; changing fake initialization during hot reload
 may require remounting the preview. Size and brightness belong to the annotation; theme and locale can be supplied
 by an injector wrapper. `RedlineMatrix(first:, second:, previewId:)` expands two scenarios across light and dark.
@@ -158,6 +159,7 @@ by an injector wrapper. `RedlineMatrix(first:, second:, previewId:)` expands two
 ```dart
 Scenario profileEmpty() => Scenario(name: 'empty', injectors: [
   GetxInjector<ProfileController>(() => FakeProfileController.empty()),
+  GetxContextInjector(theme: ThemeData.light()),
 ]);
 ```
 
@@ -167,8 +169,19 @@ sibling's controller when switched. `onInit` runs once when first found; scope t
 removes the registration only when it still points at that scope's instance. GetX 4.7.x `Get.put` alone cannot
 replace a registered value. Do not register additional app bindings for the same type/tag inside the preview.
 
-**Limit:** GetX still has one global registry. Code that calls `Get.find` later from a timer, callback, or a
-descendant rebuild that does not rebuild its `RedlineScope` can see another preview's instance. Hold the injected
+Add `GetxContextInjector` when widgets use `Get.context`, `Get.theme`, `Get.textTheme` (including text-style
+extensions), `Get.isDarkMode` or `Get.mediaQuery` in build. It mounts a scope-owned Navigator under the supplied
+`ThemeData` and reasserts that Navigator's key as GetX's root key before the content builds. Omit `theme:` to inherit
+the preview's Theme; pass your app's light/dark theme to match it exactly. It needs no `GetMaterialApp` or app startup.
+The two 390×110 **GetX theme** previews in `example/lib/previews/screen_previews.dart` demonstrate a text-style
+extension on `Get.textTheme`. The helper restores a surviving scope's key (or the original host key) on teardown.
+
+`Get.size`, `Get.width` and `Get.height` remain unsupported for preview sizing: they read the Flutter view/window,
+not the preview's MediaQuery. Use `MediaQuery.sizeOf(context)`; supplying a theme context does not change that.
+
+**Limit:** GetX still has one global registry and root navigator key. Code that calls `Get.find` or the context/theme
+getters later from a timer, callback, or a descendant rebuild that bypasses the scope's content boundary can see
+another preview's instance or theme. This helper does not provide concurrent global context isolation. Hold the injected
 controller in the widget, as `GetBuilder`/`Obx` consumers normally do. If the screen needs repeated global lookups,
 mount **one GetX preview at a time**, or refactor to constructor/scoped injection. Use the previewer's filters only
 if they unmount other cards; otherwise remove or disable the other GetX preview annotations for that session.
@@ -224,10 +237,10 @@ Provider and Riverpod widget scopes keep siblings separate without a global-regi
   as plain data, with no network login or database startup.
 - Widgets run on Flutter web. Put storage, platform channels, sound and other native side effects behind
   injectable interfaces and supply web-safe fakes. A native import that cannot compile for web also needs separation.
-- Use finite preview dimensions. Debug creation tracking supplies source locations; without it comments retain
-  widget type and ancestors. PNGs capture preview content, excluding the overlay.
-- Use `MediaQuery.sizeOf(context)` instead of `Get.size`, `Get.width` or `Get.height`. GetX reads the implicit view,
-  which throws in the previewer because it renders multiple views.
+- Use finite preview dimensions. Debug creation tracking supplies source locations and user-created ancestors;
+  without it comments retain widget type and geometry. PNGs capture preview content, excluding the overlay.
+- Use `MediaQuery.sizeOf(context)` instead of `Get.size`, `Get.width` or `Get.height`. GetX reads the view/window
+  rather than preview constraints; those getters can throw in a previewer with multiple views.
 
 Hot reload clears the selection outline and editor. Saved pins retain normalized widget boxes from comment time,
 so they can drift after layout changes; they do not track widget identity. Older tap-anchor records still render.

@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:redline/redline.dart';
 import 'package:redline_getx/redline_getx.dart';
@@ -38,3 +38,10 @@ Scenario profileError() => Scenario(name: 'profileError', injectors: [
 ]);
 Scenario catalogData() => Scenario(name: 'catalogData', injectors: [CatalogInjector(FakeCatalogModel.data)]);
 Scenario catalogError() => Scenario(name: 'catalogError', injectors: [CatalogInjector(FakeCatalogModel.error)]);
+
+Scenario getxThemeLight() => Scenario(name: 'getxThemeLight', injectors: [
+  GetxContextInjector(theme: ThemeData.light()),
+]);
+Scenario getxThemeDark() => Scenario(name: 'getxThemeDark', injectors: [
+  GetxContextInjector(theme: ThemeData.dark()),
+]);

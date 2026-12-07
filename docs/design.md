@@ -71,7 +71,8 @@ Scenario profileEmpty() => Scenario(
   `RedlineScope`, which runs the scenario's injectors before the first build and their teardown on dispose, then adds
   the comment overlay.
 - `Scenario` holds a name and list of injectors. An injector is `setUp()` / `tearDown()`, an optional
-  `beforeBuild()` hook and `wrap(Widget)` (for Provider and Riverpod scopes). Size/brightness belong to the annotation;
+  `beforeBuild()` hook and `wrap(Widget)` (for Provider and Riverpod scopes). Hooks run at the content boundary,
+  inside deferred wrappers such as Navigator, just before the screen builds. Size/brightness belong to the annotation;
   theme and locale can be supplied by a wrapper. Instances are retained until disposal, so fake initialization
   changes may require remounting after hot reload.
 - `GetxInjector<T>` creates one fake per scope. Before the scope's subtree builds it force-deletes the previous
@@ -82,6 +83,14 @@ Scenario profileEmpty() => Scenario(
   The type/tag is owned by the preview; app bindings must not replace it. GetX remains global: callbacks, timers
   and independent descendant rebuilds can find a sibling's fake. Hold the controller, use scoped injection, or
   mount one GetX preview at a time with the previewer's filters. No focus-mode UI is implemented.
+- `GetxContextInjector(theme: ThemeData?)` mounts a Navigator with a scope-owned key under the supplied Theme,
+  or the inherited preview Theme when omitted. GetX 4.7.x `Get.context` is `Get.key.currentContext`;
+  `Get.key` comes from its global `GetMaterialController`, and `Get.addKey` replaces that controller's key.
+  The injector reasserts the key before content builds, supplying `Get.theme`, `Get.textTheme`, `Get.isDarkMode`
+  and `Get.mediaQuery` without GetMaterialApp. Teardown restores a surviving scope's key or the original host key,
+  only when GetX still points at the departing scope. As with registrations, callbacks/timers and independent
+  descendant rebuilds can see a sibling's key. It does not isolate global navigation. `Get.size`/`Get.width`/
+  `Get.height` read the view/window, so preview sizing still requires `MediaQuery.sizeOf(context)`.
 - 3.38.7 has `MultiPreview`. The spike's `@RedlineMatrix(first: scenarioA, second: scenarioB, previewId: '...')`
   expands two scenarios × light/dark. Scalar factory arguments avoid the generator's missing explicit list-literal
   serialization branch; the list is created at runtime by the `previews` getter.
@@ -95,7 +104,7 @@ Scenario profileEmpty() => Scenario(
   single-line editor stays inside the box; a local Overlay supplies text-selection controls. Closing comment mode,
   saving, hot reload and disposal remove the editor. Neither editor is inside the screenshot boundary.
 - Source location comes from widget creation tracking (on in debug builds) through `WidgetInspectorService`. Phase 0
-  confirms this works in the previewer's web build. The fallback is the widget type and its ancestor chain only.
+  confirms this works in the previewer's web build. Without tracking, widget type and geometry remain available.
 - The screenshot comes from the preview's `RepaintBoundary`, as PNG.
 - Saved comments show as numbered pins with their status (open, fixed, wontfix). An agent's note shows on the pin.
   The overlay polls the sidecar every 2s.
@@ -212,7 +221,7 @@ injection refactors listed below, and those are the same changes that make a wid
 4. Platform side effects (sound, vibration, platform channels, storage) sit behind an injectable interface.
 5. Fakes and previews live in the companion package, organized by feature.
 6. Read viewport size through `MediaQuery.sizeOf(context)` instead of `Get.size`, `Get.width` or `Get.height`.
-   GetX reads the implicit view, which throws in the previewer's multiple views.
+   GetX reads the view/window rather than the preview's MediaQuery, and can throw with multiple views.
 
 ## Phases
 
