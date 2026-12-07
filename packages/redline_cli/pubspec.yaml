@@ -1,6 +1,6 @@
 name: redline_cli
-description: Local comment sidecar for the redline spike.
-version: 0.0.1
+description: Local preview launcher, comment sidecar and MCP server for redline.
+version: 0.1.0
 publish_to: none
 environment:
   sdk: '>=3.10.0 <4.0.0'

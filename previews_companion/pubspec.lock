@@ -161,21 +161,21 @@ packages:
       path: "../packages/redline"
       relative: true
     source: path
-    version: "0.0.1"
+    version: "0.1.0"
   redline_example:
     dependency: "direct main"
     description:
       path: "../example"
       relative: true
     source: path
-    version: "0.0.1"
+    version: "0.1.0"
   redline_getx:
     dependency: transitive
     description:
       path: "../packages/redline_getx"
       relative: true
     source: path
-    version: "0.0.1"
+    version: "0.1.0"
   sky_engine:
     dependency: transitive
     description: flutter

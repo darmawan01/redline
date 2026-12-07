@@ -6,8 +6,11 @@ redline builds on Flutter's built-in widget previewer (3.38+). It adds scenarios
 Riverpod or singletons, a tap-to-comment overlay that records the widget's source line and a screenshot, and an MCP
 server that hands those comments to an agent.
 
-Phase 1 prototype, tested with Flutter 3.38.7 / Dart 3.10.7. The [live spike results](docs/spike.md#live-results-2026-12-07-flutter-3387-flutter-widget-preview-start---web-server-headless-chrome)
-explain the GetX and companion reload work. See [the design](docs/design.md) for the wire format.
+0.1.0: scenarios, source-linked comments, companion reload, app assets/fonts and fresh MCP captures work.
+The core preview/comment flow was verified on a real app with Flutter 3.38.7 / Dart 3.10.7; new capture and
+asset behavior has automated coverage and awaits live browser checks. GetX still uses a global registry;
+`Get.size` reads the window; service singletons need app injection. The [live spike results](docs/spike.md#live-results-2026-12-07-flutter-3387-flutter-widget-preview-start---web-server-headless-chrome)
+explain those limits. See [the design](docs/design.md) for the wire format.
 
 ## Install
 
@@ -48,7 +51,7 @@ my_app/
   lib/
   previews/
     pubspec.yaml          # dependencies above; name: my_app_previews
-    .gitignore            # .redline/
+    .gitignore            # .redline/, pubspec_overrides.yaml, .dart_tool/, build/
     lib/
       redline_reload.g.dart
       profile/
@@ -67,8 +70,10 @@ flutter pub get
 redline init --companion
 ```
 
-`init` adds `.redline/` to this package's `.gitignore`. `--companion` also creates
-`lib/redline_reload.g.dart` without overwriting an existing file and prints the import to add to a preview.
+`init` adds `.redline/` to this package's `.gitignore`. `--companion` also ignores
+`pubspec_overrides.yaml`, `.dart_tool/` and `build/`, creates `lib/redline_reload.g.dart` without overwriting
+an existing file, and prints the import and an app-assets scenario to paste into a preview. It reads the app's
+pubspec at `..`, or its single app path dependency; use `--app <dir>` for another layout.
 For previews in a subdirectory, adjust the relative import. Create `lib/hello_preview.dart`:
 
 ```dart
@@ -139,10 +144,45 @@ Use the executable path from your pub-cache `bin` directory if the agent does no
 Client setup references: [Claude Code](https://code.claude.com/docs/en/mcp),
 [Codex](https://developers.openai.com/codex/mcp).
 
+MCP tool calls need approval in non-interactive Codex runs. Configure the runner's tool approvals before
+starting an unattended comment loop; a configured server alone does not approve its calls.
+
 Ask the agent to list open comments, inspect a comment and screenshot, edit the app, and resolve it with a note.
 The tools are `list_comments(status?, preview?)` (open by default, newest first), `get_comment(id)`,
-`reply(id, note)`, and `resolve(id, note, status)` where status is `fixed` or `wontfix`.
-MCP uses stdio and reads the same files as `serve`; it does not need the HTTP server to read or reply.
+`reply(id, note)`, `resolve(id, note, status)` where status is `fixed` or `wontfix`, and
+`capture(previewId, timeoutSeconds=15)`. Capture waits for a visible browser preview to answer and returns
+a fresh content-only PNG. Keep `redline preview` running, wait for reload, inspect the new capture, then resolve.
+MCP reads/replies through the shared store; capture reaches the separate sidecar over HTTP. Set
+`redline mcp --root <absolute companion path> --sidecar http://127.0.0.1:7878` when configuring the server
+(change the URL for a custom sidecar port). A missing/hidden preview produces timeout guidance after 15s.
+
+### Claude Code plugin
+
+Install the included plugin through this checkout's local marketplace:
+
+```sh
+claude plugin marketplace add /absolute/path/to/redline
+claude plugin install redline@redline
+```
+
+Or use this repository directly:
+
+```sh
+claude plugin marketplace add darmawan01/redline
+claude plugin install redline@redline
+```
+
+For one session, `claude --plugin-dir /absolute/path/to/redline/claude-plugin` loads the plugin without installing.
+The plugin adds the redline MCP server and `/redline:redline-comments` skill. Install the `redline` executable
+on PATH first. Its `.mcp.json` uses `${CLAUDE_PROJECT_DIR}` for the store root. For a companion store, set
+the `--root` argument in `claude-plugin/.mcp.json` to the companion's absolute path before local installation,
+or use the explicit `claude mcp add` setup above and the bundled skill as your workflow. Use one redline
+MCP connection for that store. Also set `--sidecar` when using a custom port.
+
+The manifest, root-level `.mcp.json`, skill layout and project-directory substitution follow the
+[public plugin reference](https://code.claude.com/docs/en/plugins/manifest-reference).
+Both plugin and marketplace were checked with `claude plugin validate`; install sources follow
+the [installation guide](https://code.claude.com/docs/en/plugins/install).
 
 ## Scenarios
 
@@ -153,6 +193,37 @@ order on disposal. This also handles wrappers such as Navigator that defer their
 Async setup is supported. Instances live for the scope's lifetime; changing fake initialization during hot reload
 may require remounting the preview. Size and brightness belong to the annotation; theme and locale can be supplied
 by an injector wrapper. `RedlineMatrix(first:, second:, previewId:)` expands two scenarios across light and dark.
+
+Compact widgets such as chat bubbles may stretch to fill a preview's height. Give the annotation a finite
+`size: Size(390, 140)` and use `Scenario(name: 'bubble', alignTop: true)` to wrap content in
+`Align(alignment: Alignment.topCenter)`. This gives the child loose constraints while keeping the capture
+at the annotation's full size.
+
+### App assets and fonts
+
+When a companion depends on the app, Flutter bundles declared app assets under `packages/<app>/...`.
+Keep app widgets' original paths and add this injector to the scenario:
+
+```dart
+Scenario appAssets() => Scenario(name: 'assets', alignTop: true, injectors: [
+  AppAssetsInjector(package: 'my_app', prefixes: ['assets/', 'images/'], fonts: [
+    AppFont(family: 'My Font', assets: ['assets/fonts/regular.ttf', 'assets/fonts/bold.ttf']),
+  ]),
+]);
+```
+
+`Image.asset`, context-configured `AssetImage`, and widgets that use `DefaultAssetBundle.of(context)`
+resolve matching keys to the app package, then fall back to the original key. Package-prefixed keys stay as
+they are; density variants are preserved. SVG widgets work when their loader uses the inherited bundle;
+pass `DefaultAssetBundle.of(context)` explicitly if their API needs it. Direct `rootBundle.load` calls,
+explicitly supplied bundles and image providers resolved without a widget context bypass the injector.
+Use a context bundle or an explicit `packages/<app>/...` path in those cases.
+
+Fonts load once per family per process under the app's original family name. List every weight/style file
+for a family. Conflicting families in different previews share Flutter's global font registration; font
+edits need a restart. Fonts still need a `TextStyle(fontFamily: ...)` or the app theme; this injector does
+not supply the app's theme. `init --companion` prints the families and asset prefixes from the app pubspec.
+See [the bundled example and Flutter source findings](docs/assets.md).
 
 ### GetX
 
@@ -244,7 +315,7 @@ Provider and Riverpod widget scopes keep siblings separate without a global-regi
 
 Hot reload clears the selection outline and editor. Saved pins retain normalized widget boxes from comment time,
 so they can drift after layout changes; they do not track widget identity. Older tap-anchor records still render.
-The tooltip shows status and the latest reply or resolution note. Fresh agent-triggered capture is Phase 2.
+The tooltip shows status and the latest reply or resolution note. Fresh agent-triggered capture is available through MCP.
 
 The HTTP server binds to `127.0.0.1:7878`, accepts localhost HTTP origins and limits uploads to 8 MiB. HTTP and MCP
 lock the append-only event log for reads and writes. A crash can leave an orphan PNG; damaged JSONL needs manual

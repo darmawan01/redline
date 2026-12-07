@@ -1,6 +1,6 @@
 # redline: design
 
-Status: Phase 1 implemented; CLI runtime tests await the orchestrator. Phase 0 live results established source lookup, PNG capture and HTTP, and exposed the
+Status: Phase 1 and Phase 2 implemented for 0.1.0. Automated checks are recorded in phase2.md; live browser release checks remain with the orchestrator. Phase 0 established source lookup, PNG capture and HTTP, and exposed the
 GetX and companion watcher limits addressed here. See [spike.md](spike.md) and [the setup guide](../README.md).
 
 ## What it is
@@ -170,10 +170,10 @@ Wire contract (Phase 1 additions remain compatible with Phase 0 records):
 
 ## MCP server
 
-`redline mcp [--root .]` uses newline-delimited UTF-8 JSON-RPC 2.0 over stdio, with diagnostics on stderr.
+`redline mcp [--root .] [--sidecar http://127.0.0.1:7878]` uses newline-delimited UTF-8 JSON-RPC 2.0 over stdio, with diagnostics on stderr.
 The small server implements `initialize`, `ping`, `tools/list` and `tools/call`; notifications have no response.
 It negotiates MCP versions 2024-11-05, 2025-03-26 or 2025-06-18 (returning the latest supported version for an
-unknown requested version). It shares the locked append-only store with `serve` and does not call HTTP. Tools:
+unknown requested version). Comment tools share the locked append-only store with `serve`; capture uses HTTP to reach the separate sidecar process. Tools:
 
 | Tool | Does |
 |---|---|
@@ -181,7 +181,29 @@ unknown requested version). It shares the locked append-only store with `serve` 
 | `get_comment(id)` | full record plus the screenshot as an image |
 | `reply(id, note)` | adds a note the user sees on the pin |
 | `resolve(id, note, status=fixed\|wontfix)` | closes it with a note |
-| `capture(previewId)` *(Phase 2)* | asks the open preview for a fresh screenshot so the agent can check its fix |
+| `capture(previewId, timeoutSeconds=15)` | asks the open preview for a fresh screenshot so the agent can check its fix |
+
+### Capture wire contract
+
+- `POST /captures` takes `{previewId, timeoutSeconds?}` (1–300 seconds, default 15), returning a 201 record
+  `{id, previewId, status: "pending", expiresAt}`.
+- `GET /captures/pending?preview=<id>` returns an array of still-pending requests for that preview.
+- `POST /captures/<id>` takes `{screenshot: <base64 PNG>}`. Only a pending request accepts an upload;
+  it writes `.redline/captures/<id>.png` and becomes `done`. Late or duplicate uploads return 409.
+- `GET /captures/<id>` returns the record; `done` includes base64 `screenshot`, and unanswered requests
+  become `expired` at their deadline. Unknown IDs return 404. Uploads use the same 8 MiB limit and CORS rules.
+- Requests live in the serve process and disappear on restart. Completed PNGs remain on disk until removed.
+  MCP queues and polls over HTTP with its own deadline, returning an MCP image content block or guidance
+  to start `redline preview` and open the matching browser preview.
+- The overlay answers requests during its existing two-second poll, waiting for a painted frame. A reload
+  during capture discards that image and waits again. Only the content RepaintBoundary is captured.
+
+### Companion assets
+
+`AppAssetsInjector(package:, prefixes:, fonts: List<AppFont>)` wraps content in a remapping DefaultAssetBundle,
+including manifest aliases for density variants. It loads font files with FontLoader under the original family
+names once per process. `Scenario(alignTop: true)` wraps compact content in an Align at topCenter. Companion
+init prints a scenario from the app's declared fonts/assets and ignores generated files. See [assets.md](assets.md).
 
 ## Keeping the app clean
 
@@ -242,15 +264,15 @@ Done in `example/` on Flutter 3.38.7. Each answer goes in `docs/spike.md` with t
 If 3 fails, comments carry widget type plus ancestors, and the agent finds the file itself. If 5 fails, the overlay
 falls back to downloading a `.redline.json` the user drops in. That is worse, but it still works.
 
-### Phase 1: core
+### Phase 1: core (done)
 
 `redline` package (annotation, scope, overlay), `redline_getx`, `redline_cli serve` + `mcp`, example app with a GetX
 screen and a Provider screen. Tests: store event folding, HTTP endpoints, MCP tools, the injector setUp/tearDown order,
 and an overlay widget test that submits a comment to a fake client.
 
-### Phase 2: agent check
+### Phase 2: agent check (done)
 
-`capture(previewId)`: the sidecar queues a request, the overlay picks it up on its next poll and uploads a fresh
+`capture(previewId, timeoutSeconds=15)`: the sidecar queues a request, the overlay picks it up on its next poll and uploads a fresh
 screenshot. The scenario × light/dark matrix already uses the `MultiPreview` confirmed in Phase 0.
 
 ### Not in scope
