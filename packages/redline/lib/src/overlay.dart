@@ -102,19 +102,20 @@ class _RedlineOverlayState extends State<RedlineOverlay> {
     final rawSource = _location(selected);
     Map<String, dynamic>? source;
     String? sourceWidget;
-    void consider(Element element) {
-      final location = _location(element);
-      final file = location?['file'] as String? ?? '';
-      if (source == null && file.isNotEmpty && !file.contains('/flutter/lib/') && !file.startsWith('package:flutter/')) {
+    bool consider(Element element, Map<String, dynamic>? location) {
+      if (!isUserCreationLocation(location)) return false;
+      if (source == null) {
         source = location;
         sourceWidget = element.widget.runtimeType.toString();
       }
+      return true;
     }
-    consider(selected);
+    consider(selected, rawSource);
     selected.visitAncestorElements((element) {
       if (element == _boundary.currentContext) return false;
-      ancestors.add(element.widget.runtimeType.toString());
-      consider(element);
+      if (consider(element, _location(element))) {
+        ancestors.add(element.widget.runtimeType.toString());
+      }
       return true;
     });
     final rect = MatrixUtils.transformRect(selectedBox.getTransformTo(boundary), Offset.zero & selectedBox.size);

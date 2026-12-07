@@ -139,9 +139,16 @@ Wire contract (Phase 1 additions remain compatible with Phase 0 records):
   New submissions also include `box: {"left": 0.2, "top": 0.3, "right": 0.7, "bottom": 0.5}` in normalized
   preview coordinates; it is validated and persisted when present. `anchor` remains for older consumers.
 - `widget` is the deepest hit element's widget type. `source` prefers its nearest ancestor creation location
-  outside Flutter framework code. `sourceWidget` names that element; `hitSource` preserves the deepest element's
+  in user code. `sourceWidget` names that element; `hitSource` preserves the deepest element's
   own location. Both locations may be null when creation tracking is unavailable. Paths are inspector URIs,
   potentially absolute `file:` URIs; line and column are one-based. No SDK URI rewriting is attempted.
+- `ancestors` lists only ancestors whose tracked constructor calls are in local code, nearest first, stopping at
+  the preview content boundary. Flutter/Dart SDK files and hosted/git packages in the pub cache are excluded;
+  app files and path dependencies are kept. A framework widget constructed by the app (such as `Padding`) is
+  still included. Missing creation locations are omitted, so the list can be empty without creation tracking.
+  Filtering uses inspector file paths (including standard Unix/Windows cache paths); unresolved `package:` URIs
+  are kept except known SDK packages. A custom pub-cache directory without a recognizable cache path cannot be
+  identified from such a URI. Raw framework chains are not stored.
 - GET returns a JSON array, optionally filtered by `?preview=<id>`. Screenshot GET returns `image/png` or 404.
   Invalid POST fields return 400, unrecognized routes return 404, disallowed origins return 403. OPTIONS returns
   204 with localhost CORS headers. Upload JSON is limited to 8 MiB.

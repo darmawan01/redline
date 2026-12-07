@@ -6,6 +6,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:redline/redline.dart';
 
+class _UserCard extends StatelessWidget {
+  const _UserCard();
+  @override
+  Widget build(BuildContext context) => Center(child: TextButton(
+    onPressed: () {}, child: const Text('Select me')));
+}
+
 void main() {
   for (final rootOverlay in [true, false]) {
     testWidgets('short preview editor ${rootOverlay ? 'floats outside' : 'fits without root overlay'}', (tester) async {
@@ -95,7 +102,7 @@ void main() {
     });
     await tester.pumpWidget(MaterialApp(home: SizedBox(width: 400, height: 400,
       child: RedlineOverlay(previewId: 'submit', scenario: 'data', client: client,
-        child: const Center(child: Text('Select me'))),
+        child: const _UserCard()),
     )));
     await tester.pump();
     final target = tester.getRect(find.text('Select me'));
@@ -115,6 +122,9 @@ void main() {
     expect(posted, isNotNull);
     expect(posted!['comment'], 'Move this label');
     expect(posted!['previewId'], 'submit');
+    expect(posted!['ancestors'], containsAll(['_UserCard', 'TextButton']));
+    expect(posted!['ancestors'], isNot(contains('Semantics')));
+    expect(posted!['ancestors'], isNot(contains('InkWell')));
     final box = posted!['box'] as Map;
     expect(box['right'], closeTo((target.right - preview.left) / preview.width, .001));
     expect(box['top'], closeTo((target.top - preview.top) / preview.height, .001));
