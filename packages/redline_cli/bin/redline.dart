@@ -82,7 +82,9 @@ Future<void> main(List<String> args) async {
         '       redline serve [--port 7878] [--root <dir>] [--watch <dir> ... --nudge <file>]\n'
         '       redline mcp [--root <dir>] [--sidecar http://127.0.0.1:7878]\n'
         '       redline preview [--app <dir>] [--port 7878] [--flutter <binary>]\n'
-        '                       [--web-server] [--no-sidecar] [--seed-lock] [-- <flutter args>]');
+        '                       [--web-server] [--no-sidecar] [--seed-lock] [-- <flutter args>]\n'
+        '       redline preview --in-app [--redline <redline checkout>] [--port 7878] [--flutter <binary>]\n'
+        '                       [--web-server] [--no-sidecar] [-- <flutter args>]');
     exitCode = 64;
   } on FileSystemException catch (error) {
     stderr.writeln('redline: ${error.message} (${error.path})');

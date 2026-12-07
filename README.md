@@ -129,6 +129,42 @@ previewer's own watcher. If the stamp is missing, `preview` warns and skips the 
 Use it with `redline preview --no-sidecar`. Paths for `serve` are relative to the shell's working directory;
 `--root` chooses the comment store only. `--watch` requires `--nudge`, and vice versa.
 
+### Previews inside the app, nothing committed
+
+To try redline on an app without a companion package or any change git would commit, put previews in files
+ending in `.redline.dart` next to the widgets, and run this in the app folder:
+
+```sh
+redline preview --in-app
+```
+
+```dart
+// lib/widgets/inbox_badge.redline.dart
+import 'package:flutter/material.dart';
+import 'package:redline/redline.dart';
+import 'inbox_badge.dart';
+
+Scenario plain() => const Scenario(name: 'plain');
+
+@RedlinePreview(previewId: 'lib/widgets/inbox_badge.redline.dart#seven', scenario: plain, size: Size(390, 120))
+Widget inboxSeven() => Material(child: Center(child: InboxBadge(count: 7)));
+```
+
+For the session it writes an app-root `pubspec_overrides.yaml` holding the app's own dependency overrides plus
+`redline` and `redline_getx`. An override adds a package the app does not list, so `pubspec.yaml` is never edited.
+That file replaces the pubspec's overrides rather than adding to them, which is why the app's overrides are copied.
+redline comes from this repository's `v0.1.0` tag; `--redline <checkout>` uses a local clone instead.
+
+`flutter pub get` rewrites the tracked `pubspec.lock`, so the lock is saved at startup and written back byte for
+byte when the session stops; a lock left changed by a session that did not stop cleanly is restored next time.
+It adds `/pubspec_overrides.yaml`, `/.redline/` and `*.redline.dart` to the clone's `.git/info/exclude`, which
+git never commits, so `git status` stays clean. A `pubspec_overrides.yaml` that redline did not write stops it.
+The previewer watches the app itself here, so no reload stamp is needed. It also scans packages under the app,
+such as a `previews/` companion; those are added to the scaffold's overrides so both kinds load together.
+
+Between sessions `package:redline` is not resolvable, so the IDE and `flutter analyze` report errors in the
+`.redline.dart` files. Delete them when you are done, or keep a companion package for previews you keep.
+
 Connect a coding agent to the **same absolute store root**. For Claude Code:
 
 ```sh

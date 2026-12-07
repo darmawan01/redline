@@ -34,6 +34,7 @@ void main() {
     for (final args in [
       ['--app'], ['--port', 'abc'], ['--port', '-1'],
       ['--port', '65536'], ['--unknown'], ['extra'],
+      ['--redline', '/r'], ['--in-app', '--seed-lock'], ['--in-app', '--redline'],
     ]) {
       expect(() => PreviewOptions.parse(args), throwsFormatException);
     }
@@ -69,6 +70,83 @@ dependency_overrides:
     expect(decoded['fork']['git']['path'], 'packages/fork');
     expect(decoded['local']['path'], '${root.path}/local');
     expect(decoded['own']['path'], '${companion.path}/own');
+  });
+
+  test('in-app overrides keep the app overrides, add redline and nested packages', () {
+    final app = Directory('${root.path}/app')..createSync();
+    File('${app.path}/pubspec.yaml').writeAsStringSync('''
+name: app
+dependency_overrides:
+  fork:
+    path: ../fork
+''');
+    final nested = Directory('${app.path}/previews')..createSync();
+    File('${nested.path}/pubspec.yaml').writeAsStringSync('name: app_previews\n');
+    Directory('${app.path}/build/x').createSync(recursive: true);
+    File('${app.path}/build/x/pubspec.yaml').writeAsStringSync('name: ignored\n');
+    final local = inAppOverrides(app, '/src/redline');
+    expect(local['fork'], {'path': '${root.path}/fork'});
+    expect(local['redline'], {'path': '/src/redline/packages/redline'});
+    expect(local['redline_getx'], {'path': '/src/redline/packages/redline_getx'});
+    final git = inAppOverrides(app, null)['redline_getx'] as Map;
+    expect(git['git'], {'url': redlineGitUrl, 'path': 'packages/redline_getx', 'ref': redlineGitRef});
+    expect(nestedPackageOverrides(app), {'app_previews': {'path': nested.path}});
+  });
+
+  test('in-app session writes overrides, then restores the lock exactly', () async {
+    final app = Directory('${root.path}/app')..createSync();
+    expect(Process.runSync('git', ['init', '-q', app.path]).exitCode, 0);
+    File('${app.path}/pubspec.yaml').writeAsStringSync('name: app\n');
+    final lock = File('${app.path}/pubspec.lock')..writeAsStringSync('original lock\n');
+    final overridesFile = File('${app.path}/pubspec_overrides.yaml');
+    final launcher = FakeLauncher(onStart: (arguments) {
+      if (arguments.first != 'pub') return;
+      // pub get rewrites the tracked lock while the session runs.
+      expect(overridesFile.readAsStringSync(), startsWith(inAppMarker));
+      lock.writeAsStringSync('changed lock\n');
+    });
+    final messages = <String>[];
+    final signals = StreamController<ProcessSignal>();
+    final result = await runPreview(PreviewOptions.parse(['--in-app', '--no-sidecar', '--redline', '/src/redline']),
+        companion: app, launcher: launcher, signals: signals.stream, log: messages.add);
+    await signals.close();
+    expect(result, 0);
+    expect(launcher.calls.map((call) => call.$2.first), ['pub', 'widget-preview']);
+    expect(overridesFile.existsSync(), isFalse);
+    expect(lock.readAsStringSync(), 'original lock\n');
+    expect(File('${app.path}/.dart_tool/redline/pubspec.lock.orig').existsSync(), isFalse);
+    expect(messages.join('\n'), isNot(contains('redline_reload.g.dart')));
+    final exclude = File('${app.path}/.git/info/exclude').readAsLinesSync();
+    expect(exclude, containsAll(['/pubspec_overrides.yaml', '/.redline/', '*.redline.dart']));
+    expect(Process.runSync('git', ['-C', app.path, 'status', '--porcelain', '--', 'pubspec_overrides.yaml', 'lib/a.redline.dart']).stdout, isEmpty);
+  });
+
+  test('in-app refuses a pubspec_overrides.yaml that redline did not write', () async {
+    final app = Directory('${root.path}/app')..createSync();
+    File('${app.path}/pubspec.yaml').writeAsStringSync('name: app\n');
+    final own = File('${app.path}/pubspec_overrides.yaml')..writeAsStringSync('dependency_overrides: {}\n');
+    final launcher = FakeLauncher();
+    await expectLater(runPreview(PreviewOptions.parse(['--in-app', '--no-sidecar']),
+        companion: app, launcher: launcher, signals: const Stream.empty(), log: (_) {}),
+        throwsA(isA<PreviewException>()));
+    expect(launcher.calls, isEmpty);
+    expect(own.readAsStringSync(), 'dependency_overrides: {}\n');
+  });
+
+  test('in-app restores a lock left changed by a session that did not stop', () {
+    final app = Directory('${root.path}/app')..createSync();
+    File('${app.path}/pubspec.yaml').writeAsStringSync('name: app\n');
+    final lock = File('${app.path}/pubspec.lock')
+      ..writeAsStringSync('packages:\n  redline:\n    dependency: "direct overridden"\n');
+    File('${app.path}/.dart_tool/redline/pubspec.lock.orig')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('true original\n');
+    final messages = <String>[];
+    final restore = prepareInApp(app, {}, messages.add);
+    expect(messages.first, contains('left changed by an earlier session'));
+    lock.writeAsStringSync('changed again\n');
+    restore();
+    expect(lock.readAsStringSync(), 'true original\n');
   });
 
   test('missing overrides produce an empty YAML map', () {
@@ -249,15 +327,17 @@ Future<void> waitFor(bool Function() condition) async {
 }
 
 class FakeLauncher implements PreviewProcessLauncher {
-  FakeLauncher({this.pubCode = 0, this.preview, this.pub});
+  FakeLauncher({this.pubCode = 0, this.preview, this.pub, this.onStart});
   final int pubCode;
   final PreviewChild? preview;
   final PreviewChild? pub;
+  final void Function(List<String>)? onStart;
   final calls = <(String, List<String>, Map<String, String>)>[];
   @override
   Future<PreviewChild> start(String executable, List<String> arguments,
       {required String workingDirectory, Map<String, String> environment = const {}}) async {
     calls.add((executable, arguments, environment));
+    onStart?.call(arguments);
     if (arguments.first == 'pub') return pub ?? FakeChild('', code: pubCode);
     return preview ?? FakeChild('Serving at http://localhost:1234\n');
   }

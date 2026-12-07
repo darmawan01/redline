@@ -15,25 +15,51 @@ String initPackage(String root, {bool companion = false, String? appRoot, bool l
 /// Hide [root] from git in this clone only, through `info/exclude`, which is
 /// never committed. Returns a message, or why nothing was written.
 String excludeLocally(String root) {
+  final repo = _gitRepo(root);
+  if (repo == null) return 'Not in a git repository; nothing excluded.';
+  if (repo.relative == '.') return 'Package is the repository root; nothing excluded.';
+  return _addExcludes(repo.common, ['/${repo.relative}/']);
+}
+
+/// Add [patterns], written relative to [root], to the clone's `info/exclude`.
+/// Returns a message, or why nothing was written.
+String addLocalExcludes(String root, List<String> patterns) {
+  final repo = _gitRepo(root);
+  if (repo == null) return 'Not in a git repository; nothing excluded.';
+  final prefix = repo.relative == '.' ? '' : '/${repo.relative}';
+  return _addExcludes(repo.common, [
+    // A pattern with a slash is anchored to the repository root; a bare file
+    // pattern such as *.redline.dart matches at any depth under the package.
+    for (final pattern in patterns)
+      pattern.startsWith('/') ? '$prefix$pattern' : prefix.isEmpty ? pattern : '$prefix/**/$pattern',
+  ]);
+}
+
+({String common, String relative})? _gitRepo(String root) {
   final directory = Directory(root).absolute;
-  final result = Process.runSync('git', ['-C', directory.path, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir']);
-  if (result.exitCode != 0) return 'Not in a git repository; nothing excluded.';
+  final ProcessResult result;
+  try {
+    result = Process.runSync('git', ['-C', directory.path, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir']);
+  } on ProcessException {
+    return null;
+  }
+  if (result.exitCode != 0) return null;
   final lines = (result.stdout as String).trim().split('\n');
-  final top = lines[0];
-  final common = lines[1];
   // rev-parse prints the resolved toplevel, so resolve the package path too
   // (macOS temp folders sit behind a /var -> /private/var link).
-  final relative = p.relative(directory.resolveSymbolicLinksSync(), from: Directory(top).resolveSymbolicLinksSync());
-  if (relative == '.') return 'Package is the repository root; nothing excluded.';
-  final entry = '/${p.posix.joinAll(p.split(relative))}/';
+  final relative = p.relative(directory.resolveSymbolicLinksSync(), from: Directory(lines[0]).resolveSymbolicLinksSync());
+  return (common: lines[1], relative: p.posix.joinAll(p.split(relative)));
+}
+
+String _addExcludes(String common, List<String> entries) {
   final exclude = File(p.join(common, 'info', 'exclude'));
   final text = exclude.existsSync() ? exclude.readAsStringSync() : '';
-  if (text.split(RegExp(r'\r?\n')).map((line) => line.trim()).contains(entry)) {
-    return '$entry is already in ${exclude.path}.';
-  }
+  final present = text.split(RegExp(r'\r?\n')).map((line) => line.trim()).toSet();
+  final missing = entries.where((entry) => !present.contains(entry)).toList();
+  if (missing.isEmpty) return '${entries.join(', ')} already in ${exclude.path}.';
   exclude.parent.createSync(recursive: true);
-  exclude.writeAsStringSync('$text${text.isNotEmpty && !text.endsWith('\n') ? '\n' : ''}$entry\n');
-  return 'Added $entry to ${exclude.path} (this clone only; never committed).';
+  exclude.writeAsStringSync('$text${text.isNotEmpty && !text.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n');
+  return 'Added ${missing.join(', ')} to ${exclude.path} (this clone only; never committed).';
 }
 
 String _initPackage(String root, {bool companion = false, String? appRoot}) {

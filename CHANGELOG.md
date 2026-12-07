@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Added `redline init --local`, which hides the companion folder through the clone's `.git/info/exclude`.
+- Added `redline preview --in-app` for previews in `*.redline.dart` files inside the app. It adds redline through a
+  temporary `pubspec_overrides.yaml` and restores `pubspec.lock` when it stops, so git sees no change.
 
 ## 0.1.0
 
