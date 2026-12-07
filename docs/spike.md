@@ -27,6 +27,24 @@ Phase 1 follow-ups from this:
 - Pins sit at the normalised tap point and land a little off the widget. Anchor them to the widget's box instead.
 - `--web-server` only starts the debug service once a browser connects. A watcher that waits for it will hang.
 
+## Findings from a real production app (GetX, git dependency overrides, ~200 packages)
+
+- **The built-in previewer drops `dependency_overrides`.** It generates its scaffold project in a fresh temp folder
+  (`$TMPDIR/flutter_tools.*/widget_preview_scaffold*`) and that scaffold's pubspec only depends on the previewed
+  package, so any override (git forks of SDKs, for example) is lost and the app fails to compile. A companion package
+  hits this twice, because overrides never carry over from a path dependency either. This affects the previewer itself,
+  not only redline. Working fix: run the previewer with `TMPDIR` pointing at a folder we own, wait for the scaffold
+  folder to appear, and drop a `pubspec_overrides.yaml` (the app's overrides) into it before pub runs. Pub reads it
+  for both `pub add` and `pub get`. `--scaffold-output-dir` does not help: it generates the scaffold and exits.
+  This becomes `redline preview`, which also starts `serve --watch`.
+- **`Get.size` / `Get.width` / `Get.height` throw** ("Unexpected null value") in the previewer: GetX reads the
+  implicit view, and the previewer renders several views. `MediaQuery.sizeOf(context)` works and is more correct
+  on split screen and tablets anyway. Add it to "what an app needs to fit".
+- A companion package must also seed its `pubspec.lock` from the app's lock, or pub picks newer versions than the
+  app was built with.
+- After those three, a real widget that imports the whole app graph (database, BLE, VoIP, background service
+  packages) compiled for web and rendered. Native plugins are fine at compile time; they only fail if called.
+
 This is a prototype for Flutter 3.38.7 / Dart 3.10.7. The implementation is in place; the live preview questions
 remain for the orchestrator. No preview server or browser was started during implementation. MCP is omitted.
 
