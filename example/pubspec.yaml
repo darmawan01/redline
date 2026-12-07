@@ -1,6 +1,6 @@
 name: redline_example
-description: Phase 0 preview spike example.
-version: 0.0.1
+description: Flutter screens and widget previews for redline.
+version: 0.1.0
 publish_to: none
 environment:
   sdk: '>=3.10.0 <4.0.0'
@@ -18,3 +18,9 @@ dev_dependencies:
     sdk: flutter
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/
+  fonts:
+    - family: Abel
+      fonts:
+        - asset: assets/fonts/Abel-Regular.ttf
