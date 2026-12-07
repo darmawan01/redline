@@ -3,10 +3,14 @@ import 'package:redline_cli/redline_cli.dart';
 
 Future<void> main(List<String> args) async {
   try {
-    if (args.isEmpty || !['serve', 'init', 'mcp'].contains(args.first)) {
-      throw const FormatException('Expected serve, init or mcp');
+    if (args.isEmpty || !['serve', 'init', 'mcp', 'preview'].contains(args.first)) {
+      throw const FormatException('Expected serve, init, mcp or preview');
     }
     final command = args.first;
+    if (command == 'preview') {
+      exitCode = await runPreview(PreviewOptions.parse(args.sublist(1)));
+      return;
+    }
     var port = 7878;
     var root = '.';
     var companion = false;
@@ -63,13 +67,21 @@ Future<void> main(List<String> args) async {
   } on FormatException catch (error) {
     stderr.writeln('${error.message}\nUsage: redline init [--companion] [--root <dir>]\n'
         '       redline serve [--port 7878] [--root <dir>] [--watch <dir> ... --nudge <file>]\n'
-        '       redline mcp [--root <dir>]');
+        '       redline mcp [--root <dir>]\n'
+        '       redline preview [--app <dir>] [--port 7878] [--flutter <binary>]\n'
+        '                       [--web-server] [--no-sidecar] [--seed-lock] [-- <flutter args>]');
     exitCode = 64;
   } on FileSystemException catch (error) {
     stderr.writeln('redline: ${error.message} (${error.path})');
     exitCode = 1;
   } on SocketException catch (error) {
     stderr.writeln('redline: ${error.message}');
+    exitCode = 1;
+  } on PreviewException catch (error) {
+    stderr.writeln('redline: $error');
+    exitCode = 1;
+  } on ProcessException catch (error) {
+    stderr.writeln('redline: Could not run ${error.executable}: ${error.message}');
     exitCode = 1;
   }
 }
