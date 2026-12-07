@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -177,8 +178,8 @@ class _RedlineOverlayState extends State<RedlineOverlay> {
         final anchor = record['anchor'] as Map;
         return Positioned.fill(child: LayoutBuilder(builder: (context, constraints) => Stack(children: [
           Positioned(
-            left: ((anchor['x'] as num).toDouble() * constraints.maxWidth).clamp(0, constraints.maxWidth - 28),
-            top: ((anchor['y'] as num).toDouble() * constraints.maxHeight).clamp(0, constraints.maxHeight - 28),
+            left: ((anchor['x'] as num).toDouble() * constraints.maxWidth).clamp(0, math.max(0, constraints.maxWidth - 28)),
+            top: ((anchor['y'] as num).toDouble() * constraints.maxHeight).clamp(0, math.max(0, constraints.maxHeight - 28)),
             child: Tooltip(
               triggerMode: TooltipTriggerMode.tap,
               message: '${record['status']}: ${record['comment']}\n${record['note'] ?? ''}\n${(record['replies'] as List? ?? []).join('\n')}',

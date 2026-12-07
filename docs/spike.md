@@ -47,7 +47,7 @@ Verification performed:
 
 | Package | Analysis | Tests |
 | --- | --- | --- |
-| `packages/redline` | `flutter analyze`: 0 issues | `flutter test`: 4 passed, 0 failed |
+| `packages/redline` | `flutter analyze`: 0 issues | `flutter test`: 5 passed, 0 failed |
 | `packages/redline_getx` | `flutter analyze`: 0 issues | `flutter test`: 1 passed, 0 failed |
 | `example` | `flutter analyze`: 0 issues | `flutter test`: 2 passed, 0 failed |
 | `previews_companion` | `flutter analyze`: 0 issues | `flutter test`: 1 passed, 0 failed |
@@ -223,8 +223,9 @@ $FLUTTER_ROOT/bin/flutter widget-preview start
   a newly mounted scope, which makes global registries particularly fragile.
 - The inspector adapter mixes in `WidgetInspectorService` and owns temporary object groups, disposing them after
   every lookup. It uses the service's debug serialization, not private `_Location` types or DevTools selection.
-  Hit tests depend on `RenderObject.debugCreator` and creation tracking. Release builds use the type/ancestor
-  fallback; source tracking in web previews still needs proof. Source filtering is a simple Flutter-path heuristic,
+  Hit tests depend on `RenderObject.debugCreator` in debug mode; release hit selection is not supported. Missing
+  creation tracking in debug falls back to type/ancestors. Source tracking in web previews still needs proof.
+  Source filtering is a simple Flutter-path heuristic,
   and wrappers from other packages may be reported as the nearest non-framework constructor.
 - Normalized pins do not follow widgets after layout changes. The outline is selection-time geometry. This is a
   spike, not a persistent widget-identity scheme. The viewport must have finite width/height (annotations set it).
