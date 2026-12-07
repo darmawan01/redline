@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -30,6 +31,17 @@ void main() {
         ? MaterialApp(home: preview)
         : MaterialApp(builder: (context, child) => preview));
       await tester.pump();
+      final boundary = tester.renderObject<RenderRepaintBoundary>(find.descendant(
+        of: find.byType(RedlineOverlay), matching: find.byType(RepaintBoundary)).first);
+      final contentOnly = await tester.runAsync(() async {
+        final image = await boundary.toImage(pixelRatio: 1);
+        try {
+          final data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+          return base64Encode(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+        } finally {
+          image.dispose();
+        }
+      });
       final target = tester.getCenter(find.text('Short target'));
       final bounds = tester.getRect(find.byType(RedlineOverlay));
       await tester.tap(find.byIcon(Icons.add_comment));
@@ -63,6 +75,8 @@ void main() {
       final frame = await tester.runAsync(() => codec!.getNextFrame());
       expect(frame!.image.width, 390);
       expect(frame.image.height, 110);
+      // Opening the editor must not change any pixels in the content capture.
+      expect(posted!['screenshot'], contentOnly);
       frame.image.dispose();
       codec!.dispose();
       await tester.pump();
@@ -71,6 +85,42 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('short editor uses the root overlay and clears with its preview', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Center(child: SizedBox(width: 390, height: 110,
+      child: Overlay.wrap(child: RedlineOverlay(previewId: 'lifecycle', scenario: 'short',
+        client: MockClient((_) async => http.Response('[]', 200)),
+        child: const Center(child: Text('Lifecycle target')))),
+    ))));
+    await tester.pump();
+    final bounds = tester.getRect(find.byType(RedlineOverlay));
+    final target = tester.getCenter(find.text('Lifecycle target'));
+    await tester.tap(find.byTooltip('Comment mode'));
+    await tester.pump();
+    Future<void> select() async {
+      await tester.tapAt(target);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(TextField), findsOneWidget);
+      expect(bounds.overlaps(tester.getRect(find.byType(TextField))), isFalse);
+    }
+    await select();
+    final reload = tester.binding.reassembleApplication();
+    await tester.pump();
+    await reload;
+    await tester.pump();
+    expect(find.byType(TextField), findsNothing);
+    await select();
+    await tester.tap(find.byTooltip('Exit comment mode'));
+    await tester.pump();
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.byTooltip('Comment mode'));
+    await tester.pump();
+    await select();
+    await tester.pumpWidget(const SizedBox());
+    expect(find.byType(TextField), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('pins use widget box corners, legacy anchors and latest notes', (tester) async {
     final client = MockClient((request) async => http.Response(jsonEncode([

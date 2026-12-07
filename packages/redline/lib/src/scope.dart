@@ -59,10 +59,15 @@ class _RedlineScopeState extends State<RedlineScope> {
     builder: (context, snapshot) {
       if (snapshot.hasError) return Text('Scenario setup failed: ${snapshot.error}');
       if (snapshot.connectionState != ConnectionState.done) return const SizedBox.shrink();
-      for (final injector in _scenario.injectors) {
-        injector.beforeBuild();
-      }
-      Widget child = widget.child;
+      // LayoutBuilder/Overlay/Navigator wrappers may defer their children until
+      // after sibling scopes have built. Reassert at the content boundary so
+      // the global registrations and context are current when the screen builds.
+      Widget child = Builder(builder: (context) {
+        for (final injector in _scenario.injectors) {
+          injector.beforeBuild();
+        }
+        return widget.child;
+      });
       for (final injector in _scenario.injectors.reversed) {
         child = injector.wrap(child);
       }

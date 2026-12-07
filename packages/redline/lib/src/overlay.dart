@@ -275,7 +275,7 @@ class _RedlineOverlayState extends State<RedlineOverlay> {
         ])));
       }),
       Positioned(top: 4, right: 4, child: Material(child: IconButton(
-        tooltip: _rootOverlay == null ? null : (_mode ? 'Exit comment mode' : 'Comment mode'),
+        tooltip: _mode ? 'Exit comment mode' : 'Comment mode',
         icon: Icon(_mode ? Icons.close : Icons.add_comment, color: Colors.red),
         onPressed: _saving ? null : () {
           if (_editorPortal.isShowing) _editorPortal.hide();
