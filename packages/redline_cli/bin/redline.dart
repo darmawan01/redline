@@ -16,6 +16,7 @@ Future<void> main(List<String> args) async {
     var companion = false;
     var sidecar = Uri.parse('http://127.0.0.1:7878');
     String? nudge;
+    String? appRoot;
     final watches = <Directory>[];
     for (var i = 1; i < args.length; i++) {
       if (args[i] == '--companion' && command == 'init') {
@@ -28,6 +29,7 @@ Future<void> main(List<String> args) async {
       switch (option) {
         case '--port' when command == 'serve': port = int.parse(value);
         case '--root': root = value;
+        case '--app' when command == 'init': appRoot = value;
         case '--sidecar' when command == 'mcp':
           sidecar = Uri.parse(value);
           if (sidecar.scheme != 'http' || sidecar.host.isEmpty || sidecar.hasFragment || sidecar.hasQuery) {
@@ -39,7 +41,7 @@ Future<void> main(List<String> args) async {
       }
     }
     if (command == 'init') {
-      stdout.writeln(initPackage(root, companion: companion));
+      stdout.writeln(initPackage(root, companion: companion, appRoot: appRoot));
       return;
     }
     if (command == 'mcp') {
@@ -71,7 +73,7 @@ Future<void> main(List<String> args) async {
     ProcessSignal.sigterm.watch().listen(stop);
     stdout.writeln('redline listening on http://127.0.0.1:${server.port} (root: ${Directory(root).absolute.path})');
   } on FormatException catch (error) {
-    stderr.writeln('${error.message}\nUsage: redline init [--companion] [--root <dir>]\n'
+    stderr.writeln('${error.message}\nUsage: redline init [--companion] [--app <dir>] [--root <dir>]\n'
         '       redline serve [--port 7878] [--root <dir>] [--watch <dir> ... --nudge <file>]\n'
         '       redline mcp [--root <dir>] [--sidecar http://127.0.0.1:7878]\n'
         '       redline preview [--app <dir>] [--port 7878] [--flutter <binary>]\n'

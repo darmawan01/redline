@@ -16,8 +16,39 @@ void main() {
     expect(stamp.existsSync(), isTrue);
     stamp.writeAsStringSync('const redlineReloadStamp = "keep";\n');
     initPackage(root.path, companion: true);
-    expect(ignore.readAsStringSync(), 'build/\n.redline/\n');
+    expect(ignore.readAsStringSync(), 'build/\n.redline/\npubspec_overrides.yaml\n.dart_tool/\n');
     expect(stamp.readAsStringSync(), contains('keep'));
+  });
+
+  test('companion init prints app assets and font families without duplicates', () {
+    final app = Directory('${root.path}/app')..createSync();
+    File('${app.path}/pubspec.yaml').writeAsStringSync('''
+name: demo
+flutter:
+  assets:
+    - assets/
+    - images/logo.png
+    - path: art/
+  fonts:
+    - family: Demo Sans
+      fonts:
+        - asset: fonts/regular.ttf
+        - asset: fonts/bold.ttf
+          weight: 700
+''');
+    final companion = Directory('${app.path}/previews')..createSync();
+    File('${companion.path}/pubspec.yaml').writeAsStringSync('name: demo_previews\n');
+    final output = initPackage(companion.path, companion: true);
+    expect(output, contains('AppAssetsInjector('));
+    expect(output, contains('package: "demo"'));
+    expect(output, contains('"assets/"'));
+    expect(output, contains('"images/logo.png"'));
+    expect(output, contains('"art/"'));
+    expect(output, contains('AppFont(family: "Demo Sans", assets: ["fonts/regular.ttf", "fonts/bold.ttf"])'));
+    initPackage(companion.path, companion: true);
+    expect(File('${companion.path}/.gitignore').readAsLinesSync(), [
+      '.redline/', 'pubspec_overrides.yaml', '.dart_tool/', 'build/',
+    ]);
   });
 
   test('watch debounces Dart edits and ignores other files and nudge', () async {

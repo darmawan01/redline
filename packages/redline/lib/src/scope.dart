@@ -66,7 +66,7 @@ class _RedlineScopeState extends State<RedlineScope> {
         for (final injector in _scenario.injectors) {
           injector.beforeBuild();
         }
-        return widget.child;
+        return _scenario.alignTop ? Align(alignment: Alignment.topCenter, child: widget.child) : widget.child;
       });
       for (final injector in _scenario.injectors.reversed) {
         child = injector.wrap(child);

@@ -19,6 +19,17 @@ class RecordingInjector extends Injector {
 Scenario annotationScenario() => const Scenario(name: 'custom field');
 
 void main() {
+  testWidgets('alignTop keeps compact content at the top of a finite preview', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Center(child: SizedBox(width: 300, height: 400,
+      child: RedlineScope(previewId: 'align', scenario: Scenario(name: 'align', alignTop: true),
+        child: SizedBox(key: ValueKey('compact'), width: 100, height: 30)),
+    ))));
+    await tester.pump();
+    await tester.pump();
+    expect(tester.getSize(find.byKey(const ValueKey('compact'))), const Size(100, 30));
+    expect(tester.getTopLeft(find.byKey(const ValueKey('compact'))).dy, tester.getTopLeft(find.byType(RedlineOverlay)).dy);
+    await tester.pumpWidget(const SizedBox());
+  });
   test('annotation custom factory reaches transformed wrapper', () {
     final transformed = const RedlinePreview(previewId: 'unit#one', scenario: annotationScenario).transform();
     final scope = transformed.wrapper!(const SizedBox()) as RedlineScope;

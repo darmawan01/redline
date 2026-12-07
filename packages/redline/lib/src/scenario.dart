@@ -12,7 +12,9 @@ abstract class Injector {
 }
 
 class Scenario {
-  const Scenario({required this.name, this.injectors = const []});
+  const Scenario({required this.name, this.injectors = const [], this.alignTop = false});
   final String name;
   final List<Injector> injectors;
+  /// Give compact widgets loose constraints at the top of a finite preview.
+  final bool alignTop;
 }

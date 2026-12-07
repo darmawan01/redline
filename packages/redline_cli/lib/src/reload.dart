@@ -1,22 +1,78 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:convert';
+import 'package:path/path.dart' as p;
+import 'package:yaml/yaml.dart';
 
 /// Prepare the package without overwriting a user's ignore rules or stamp.
-String initPackage(String root, {bool companion = false}) {
+String initPackage(String root, {bool companion = false, String? appRoot}) {
   final directory = Directory(root);
   if (!File('${directory.path}/pubspec.yaml').existsSync()) {
     throw const FormatException('Run init in a package containing pubspec.yaml');
   }
   final ignore = File('${directory.path}/.gitignore');
   final text = ignore.existsSync() ? ignore.readAsStringSync() : '';
-  if (!text.split(RegExp(r'\r?\n')).any((line) => line.trim() == '.redline/' || line.trim() == '/.redline/')) {
-    ignore.writeAsStringSync('$text${text.isNotEmpty && !text.endsWith('\n') ? '\n' : ''}.redline/\n');
-  }
+  final lines = text.split(RegExp(r'\r?\n')).map((line) => line.trim()).toSet();
+  final required = ['.redline/', if (companion) ...['pubspec_overrides.yaml', '.dart_tool/', 'build/']];
+  final missing = required.where((entry) => !lines.contains(entry) && !lines.contains('/$entry')).toList();
+  if (missing.isNotEmpty) ignore.writeAsStringSync('$text${text.isNotEmpty && !text.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n');
   if (companion) {
     final stamp = File('${directory.path}/lib/redline_reload.g.dart');
     if (!stamp.existsSync()) _writeStamp(stamp);
   }
-  return companion ? "import 'redline_reload.g.dart';\n// Reference redlineReloadStamp in a preview so the import stays in use." : '.redline/ added to .gitignore';
+  return companion ? "import 'redline_reload.g.dart';\n// Reference redlineReloadStamp in a preview so the import stays in use.\n${_assetsSnippet(directory, appRoot)}" : '.redline/ added to .gitignore';
+}
+
+String _dartString(String value) => jsonEncode(value).replaceAll(r'$', r'\$');
+
+String _assetsSnippet(Directory companion, String? appRoot) {
+  var app = File(p.join(appRoot ?? companion.absolute.parent.path, 'pubspec.yaml'));
+  if (appRoot == null && !app.existsSync()) {
+    final own = loadYaml(File(p.join(companion.path, 'pubspec.yaml')).readAsStringSync());
+    final dependencies = own is Map ? own['dependencies'] : null;
+    final candidates = <File>[];
+    if (dependencies is Map) {
+      for (final dependency in dependencies.entries) {
+        final value = dependency.value;
+        if (value is! Map || value['path'] is! String || ['redline', 'redline_getx'].contains(dependency.key)) continue;
+        final candidate = File(p.join(companion.path, value['path'] as String, 'pubspec.yaml'));
+        if (candidate.existsSync()) candidates.add(candidate);
+      }
+    }
+    if (candidates.length == 1) app = candidates.single;
+  }
+  if (!app.existsSync()) return '// App pubspec not found; use redline init --companion --app <app directory> for an asset scenario.';
+  final pubspec = loadYaml(app.readAsStringSync());
+  if (pubspec is! Map || pubspec['name'] is! String) throw const FormatException('App pubspec needs a name');
+  final flutter = pubspec['flutter'];
+  final prefixes = <String>{};
+  final fonts = <String>[];
+  if (flutter is Map) {
+    final assets = flutter['assets'];
+    if (assets is List) {
+      for (final entry in assets) {
+        final path = entry is String ? entry : entry is Map ? entry['path'] : null;
+        if (path is String && !path.startsWith('packages/')) prefixes.add(path);
+      }
+    }
+    final families = flutter['fonts'];
+    if (families is List) {
+      for (final family in families) {
+        if (family is! Map || family['family'] is! String || family['fonts'] is! List) continue;
+        final paths = (family['fonts'] as List).whereType<Map>().map((font) => font['asset']).whereType<String>();
+        fonts.add('AppFont(family: ${_dartString(family['family'] as String)}, assets: [${paths.map(_dartString).join(', ')}])');
+      }
+    }
+  }
+  return '''
+// Add import 'package:redline/redline.dart'; then use this scenario in @RedlinePreview.
+Scenario appAssets() => Scenario(name: 'appAssets', injectors: [
+  AppAssetsInjector(
+    package: ${_dartString(pubspec['name'] as String)},
+    prefixes: [${prefixes.map(_dartString).join(', ')}],
+    fonts: [${fonts.join(', ')}],
+  ),
+]);''';
 }
 
 int _lastStamp = 0;
