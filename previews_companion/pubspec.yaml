@@ -1,0 +1,19 @@
+name: redline_previews_companion
+description: Previews outside the example app package.
+version: 0.0.1
+publish_to: none
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  provider: ^6.1.5
+  redline_example:
+    path: ../example
+  redline:
+    path: ../packages/redline
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
