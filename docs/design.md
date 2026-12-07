@@ -90,6 +90,10 @@ Scenario profileEmpty() => Scenario(
 
 - A small floating toggle in the corner of each preview. In comment mode a tap does not reach the widget. It hit-tests,
   outlines the widget under the finger and opens a text box.
+- Below 240 logical pixels tall, the editor and source label float beside the preview in the previewer's root
+  Overlay. A composited follower keeps them attached to the preview. With no reachable root Overlay, a compact
+  single-line editor stays inside the box; a local Overlay supplies text-selection controls. Closing comment mode,
+  saving, hot reload and disposal remove the editor. Neither editor is inside the screenshot boundary.
 - Source location comes from widget creation tracking (on in debug builds) through `WidgetInspectorService`. Phase 0
   confirms this works in the previewer's web build. The fallback is the widget type and its ancestor chain only.
 - The screenshot comes from the preview's `RepaintBoundary`, as PNG.

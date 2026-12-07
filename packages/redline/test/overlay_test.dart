@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -6,6 +7,64 @@ import 'package:http/testing.dart';
 import 'package:redline/redline.dart';
 
 void main() {
+  for (final rootOverlay in [true, false]) {
+    testWidgets('short preview editor ${rootOverlay ? 'floats outside' : 'fits without root overlay'}', (tester) async {
+      Map<String, dynamic>? posted;
+      final client = MockClient((request) async {
+        if (request.method == 'GET') return http.Response('[]', 200);
+        posted = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response('{}', 201);
+      });
+      final preview = Center(child: SizedBox(width: 390, height: 110,
+        child: RedlineOverlay(previewId: 'short', scenario: 'short', client: client,
+          child: const ColoredBox(color: Colors.blue, child: Center(child: Text('Short target')))),
+      ));
+      await tester.pumpWidget(rootOverlay
+        ? MaterialApp(home: preview)
+        : MaterialApp(builder: (context, child) => preview));
+      await tester.pump();
+      final target = tester.getCenter(find.text('Short target'));
+      final bounds = tester.getRect(find.byType(RedlineOverlay));
+      await tester.tap(find.byIcon(Icons.add_comment));
+      await tester.pump();
+      await tester.tapAt(target);
+      await tester.pump();
+      await tester.pump();
+      final field = find.byType(TextField);
+      expect(field, findsOneWidget);
+      final fieldBounds = tester.getRect(field);
+      if (rootOverlay) {
+        expect(bounds.overlaps(fieldBounds), isFalse);
+        expect(bounds.overlaps(tester.getRect(find.byKey(const ValueKey('redline-selection-label')))), isFalse);
+      } else {
+        expect(bounds.contains(fieldBounds.topLeft), isTrue);
+        expect(bounds.contains(fieldBounds.bottomRight), isTrue);
+        expect(tester.widget<TextField>(field).maxLines, 1);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.enterText(field, 'Short note');
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Save comment'));
+        await tester.pump();
+        for (var i = 0; i < 100 && posted == null; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      expect(posted, isNotNull);
+      expect(posted!['viewport'], {'w': 390.0, 'h': 110.0});
+      final codec = await tester.runAsync(() => ui.instantiateImageCodec(base64Decode(posted!['screenshot'] as String)));
+      final frame = await tester.runAsync(() => codec!.getNextFrame());
+      expect(frame!.image.width, 390);
+      expect(frame.image.height, 110);
+      frame.image.dispose();
+      codec!.dispose();
+      await tester.pump();
+      await tester.pump();
+      expect(field, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('pins use widget box corners, legacy anchors and latest notes', (tester) async {
     final client = MockClient((request) async => http.Response(jsonEncode([
       {'status': 'fixed', 'comment': 'Box pin', 'anchor': {'x': .1, 'y': .1},

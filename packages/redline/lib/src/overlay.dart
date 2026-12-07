@@ -21,6 +21,10 @@ class RedlineOverlay extends StatefulWidget {
 
 class _RedlineOverlayState extends State<RedlineOverlay> {
   final _boundary = GlobalKey();
+  final _editorPortal = OverlayPortalController();
+  final _previewLink = LayerLink();
+  bool _shortPreview = false;
+  OverlayState? _rootOverlay;
   final _text = TextEditingController();
   late final _client = widget.client ?? http.Client();
   final _inspector = CreationInspector();
@@ -38,6 +42,7 @@ class _RedlineOverlayState extends State<RedlineOverlay> {
   @override
   void reassemble() {
     super.reassemble();
+    if (_editorPortal.isShowing) _editorPortal.hide();
     _selection = null;
     _outline = null;
     _anchor = null;
@@ -131,6 +136,7 @@ class _RedlineOverlayState extends State<RedlineOverlay> {
       };
       _error = null;
     });
+    if (_shortPreview && _rootOverlay != null) _editorPortal.show();
   }
 
   Future<void> _submit() async {
@@ -160,6 +166,7 @@ class _RedlineOverlayState extends State<RedlineOverlay> {
       ).timeout(const Duration(seconds: 5));
       if (response.statusCode != 201) throw StateError('POST ${response.statusCode}: ${response.body}');
       if (mounted) {
+        if (_editorPortal.isShowing) _editorPortal.hide();
         setState(() { _selection = null; _outline = null; _text.clear(); });
         await _poll();
       }
@@ -178,8 +185,62 @@ class _RedlineOverlayState extends State<RedlineOverlay> {
     super.dispose();
   }
 
+  Widget _editor({bool compact = false}) => Material(
+    elevation: 8,
+    child: Padding(padding: const EdgeInsets.all(8), child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text('${_selection!['widget']} • ${_selection!['source'] ?? 'No creation location'}',
+        key: const ValueKey('redline-selection-label'),
+        maxLines: compact ? 1 : 3, overflow: TextOverflow.ellipsis),
+      if (compact) Row(children: [
+        Expanded(child: TextField(controller: _text,
+          decoration: const InputDecoration(hintText: 'Comment', isDense: true), maxLines: 1)),
+        TextButton(onPressed: _saving ? null : _submit, child: Text(_saving ? 'Saving…' : 'Save comment')),
+      ]) else ...[
+        TextField(controller: _text, decoration: const InputDecoration(labelText: 'Comment'), maxLines: 2),
+        TextButton(onPressed: _saving ? null : _submit, child: Text(_saving ? 'Saving…' : 'Save comment')),
+      ],
+      if (_error != null) Text(_error!, maxLines: compact ? 1 : 3,
+        overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.red)),
+    ])),
+  );
+
+  Widget _floatingEditor(BuildContext context) {
+    if (_selection == null) return const SizedBox.shrink();
+    final preview = _boundary.currentContext!.findRenderObject()! as RenderBox;
+    final overlay = _rootOverlay!.context.findRenderObject()! as RenderBox;
+    final origin = preview.localToGlobal(Offset.zero, ancestor: overlay);
+    final width = math.min(390.0, math.max(0.0, overlay.size.width - 16));
+    final left = origin.dx.clamp(8.0, math.max(8.0, overlay.size.width - width - 8));
+    final below = overlay.size.height - origin.dy - preview.size.height - 16;
+    final above = origin.dy - 16;
+    final useBelow = below >= 210 || below >= above;
+    final height = math.min(220.0, math.max(0.0, useBelow ? below : above));
+    return Positioned(left: 0, top: 0, width: width,
+      child: CompositedTransformFollower(link: _previewLink, showWhenUnlinked: false,
+        offset: Offset(left - origin.dx, useBelow ? preview.size.height + 8 : -height - 8),
+        child: ConstrainedBox(constraints: BoxConstraints(maxHeight: height),
+          child: SingleChildScrollView(child: _editor())),
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Stack(
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, constraints) {
+    _shortPreview = constraints.maxHeight < 240;
+    _rootOverlay = Overlay.maybeOf(context, rootOverlay: true);
+    final external = _shortPreview && _rootOverlay != null;
+    final showExternal = external && _selection != null;
+    if (_editorPortal.isShowing != showExternal) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_shortPreview && _rootOverlay != null && _selection != null) {
+          _editorPortal.show();
+        } else {
+          if (_editorPortal.isShowing) _editorPortal.hide();
+        }
+      });
+    }
+    final content = CompositedTransformTarget(link: _previewLink, child: Stack(
     fit: StackFit.expand,
     children: [
       RepaintBoundary(key: _boundary, child: widget.child),
@@ -213,19 +274,22 @@ class _RedlineOverlayState extends State<RedlineOverlay> {
         ])));
       }),
       Positioned(top: 4, right: 4, child: Material(child: IconButton(
-        tooltip: _mode ? 'Exit comment mode' : 'Comment mode',
+        tooltip: _rootOverlay == null ? null : (_mode ? 'Exit comment mode' : 'Comment mode'),
         icon: Icon(_mode ? Icons.close : Icons.add_comment, color: Colors.red),
-        onPressed: _saving ? null : () => setState(() { _mode = !_mode; _selection = null; _outline = null; }),
+        onPressed: _saving ? null : () {
+          if (_editorPortal.isShowing) _editorPortal.hide();
+          setState(() { _mode = !_mode; _selection = null; _outline = null; });
+        },
       ))),
-      if (_selection != null) Positioned(left: 8, right: 8, bottom: 8, child: Material(
-        elevation: 8,
-        child: Padding(padding: const EdgeInsets.all(8), child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('${_selection!['widget']} • ${_selection!['source'] ?? 'No creation location'}', maxLines: 3, overflow: TextOverflow.ellipsis),
-          TextField(controller: _text, decoration: const InputDecoration(labelText: 'Comment'), maxLines: 2),
-          if (_error != null) Text(_error!, maxLines: 3, style: const TextStyle(color: Colors.red)),
-          TextButton(onPressed: _saving ? null : _submit, child: Text(_saving ? 'Saving…' : 'Save comment')),
-        ])),
-      )),
+      if (_selection != null && !external) Positioned(left: 8, right: 8, bottom: 8,
+        child: ConstrainedBox(constraints: BoxConstraints(maxHeight: math.max(0, constraints.maxHeight - 16)),
+          child: SingleChildScrollView(child: _editor(compact: _shortPreview)))),
     ],
-  );
+    ));
+    // EditableText also needs an Overlay for its selection controls. This local
+    // one stays inside the preview; it is not a host for the floating editor.
+    if (_rootOverlay == null) return Overlay.wrap(child: content);
+    return OverlayPortal(controller: _editorPortal, overlayLocation: OverlayChildLocation.rootOverlay,
+      overlayChildBuilder: _floatingEditor, child: content);
+  });
 }
